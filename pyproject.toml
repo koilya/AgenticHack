@@ -13,7 +13,9 @@ dependencies = [
 llm = ["anthropic>=0.40"]     # LLM_MODE=live
 search = ["youdotcom"]        # S1, LIVE_SEARCH=on
 mongo = ["pymongo>=4.8"]      # S2, STORE=mongo
-graph = ["cognee"]            # S3, PROSPECT_ENGINE=cognee
+graph = [
+    "cognee[anthropic]",
+]            # S3, PROSPECT_ENGINE=cognee
 
 [dependency-groups]
 dev = [

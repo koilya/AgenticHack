@@ -918,6 +918,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/3a/51/1e9b1f267260f00809edd3437ed3d221b498350e26ab6048db0727ab7a2e/cognee-1.6.12-py3-none-any.whl", hash = "sha256:a49623d4d9bc23c45dfadee6b3979d1c529765a346cbd599458815288f0f22e9", size = 25379094, upload-time = "2026-12-04T17:28:41.556Z" },
 ]
 
+[package.optional-dependencies]
+anthropic = [
+    { name = "anthropic" },
+]
+
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -1658,7 +1663,7 @@ dependencies = [
 
 [package.optional-dependencies]
 graph = [
-    { name = "cognee" },
+    { name = "cognee", extra = ["anthropic"] },
 ]
 llm = [
     { name = "anthropic" },
@@ -1679,7 +1684,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'llm'", specifier = ">=0.40" },
-    { name = "cognee", marker = "extra == 'graph'" },
+    { name = "cognee", extras = ["anthropic"], marker = "extra == 'graph'" },
     { name = "pymongo", marker = "extra == 'mongo'", specifier = ">=4.8" },
     { name = "streamlit", specifier = ">=1.40" },
     { name = "youdotcom", marker = "extra == 'search'" },

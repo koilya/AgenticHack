@@ -98,8 +98,9 @@ uv run --env-file .env python scripts/build_graph.py     # ingest public prospec
 ```
 
 - Only public records are ingested. Searches use cognee's CHUNKS mode, which makes no LLM call.
-- Building the graph does call an LLM, and cognee reads its own settings from `.env`: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, and `EMBEDDING_PROVIDER` plus `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS`.
-- cognee and `llm.py` both read `LLM_MODEL`. Anthropic has no embeddings, so with Anthropic set `EMBEDDING_PROVIDER=fastembed`.
+- Building the graph calls Claude through `cognee[anthropic]`. cognee reads its own settings from `.env`, and `.env.example` lists them: `LLM_PROVIDER=anthropic`, `LLM_API_KEY` (an Anthropic key, which can be the same as `ANTHROPIC_API_KEY`), and local `fastembed` embeddings.
+- cognee and `llm.py` share `LLM_MODEL`. A bare name like `claude-sonnet-5-5` works for both, because cognee strips an `anthropic/` prefix itself.
+- The first build downloads the embedding model.
 - If the search fails or finds nothing, the ranker falls back to the rules.
 
 ### MongoDB (`STORE=mongo`)
