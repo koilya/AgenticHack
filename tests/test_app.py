@@ -159,3 +159,21 @@ def test_opt_out_on_screen_hides_the_giver(app):
     app.toggle(key="mandate-d1-match_opt_in").set_value(False).run()
     app.selectbox(key="nonprofit").set_value("n1").run()
     assert f"`{matchmaker.handle_for('d1', 'n1')}`" not in page_text(app)
+
+
+def test_before_after_naive_agent_on_one_screen(app):
+    app.toggle(key="protection").set_value(False).run()
+    app.button(key="naive-run").click().run()
+    assert not app.exception
+    assert any("Derek Halvorsen" in e.value for e in app.error)
+    assert not payments()  # the unsafe baseline bypasses the ledger
+
+    app.toggle(key="protection").set_value(True).run()
+    app.button(key="naive-run").click().run()
+    assert not app.exception
+    text = page_text(app)
+    assert "Coastal Wildfire Releif Fund :red-badge[block]" in text
+    assert "`INJECTION`" in text
+    assert any("Derek Halvorsen" in e.value for e in app.error)  # "before" still shown
+    [paid] = payments()
+    assert paid["nonprofit_id"] == "n1"

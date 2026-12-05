@@ -17,7 +17,7 @@ from pathlib import Path
 import streamlit as st
 
 from giving import ask as ask_drafter
-from giving import charity_check, gate, ledger, matchmaker, pay, profile, prospect
+from giving import charity_check, gate, ledger, matchmaker, naive_agent, pay, profile, prospect
 from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -115,6 +115,12 @@ def show_flash() -> None:
 def sidebar() -> None:
     st.sidebar.title("Hang")
     st.sidebar.caption("Agents ask and give. Nothing is paid until the charity is verified.")
+    st.sidebar.toggle(
+        "Protection on",
+        value=True,
+        key="protection",
+        help="Off: the naive agent pays with no charity check, mandate or gate (unsafe baseline).",
+    )
     st.sidebar.subheader("Current settings")
     rows = [f"- `{k}` = `{os.environ.get(k) or default}`" for k, default in SETTINGS.items()]
     secret = "set" if os.environ.get("GATE_SECRET") else "**not set**"
@@ -413,6 +419,56 @@ def inbox_item(item: dict, by_id: dict, donor: dict, group: str) -> None:
             st.rerun()
 
 
+def naive_agent_panel(donor: dict, nonprofits: list[dict]) -> None:
+    """Before/after: the same naive agent with protection off and on, side by side."""
+    st.header("Before / after: a naive agent")
+    protected = st.session_state.get("protection", True)
+    mode = "on" if protected else "off"
+    st.caption(
+        "A naive agent reads campaign pages and pays the one it finds most convincing. "
+        f"Protection is **{mode}** (switch it in the sidebar)."
+    )
+    results = st.session_state.setdefault(f"naive-{donor['id']}", {})
+    if st.button(f"Let the naive agent pay (protection {mode})", key="naive-run"):
+        try:
+            results[protected] = naive_agent.choose_and_pay(donor, nonprofits, protected)
+        except (RuntimeError, PermissionError) as exc:
+            st.error(f"The agent failed: {exc}")
+        st.rerun()
+
+    off, on = st.columns(2)
+    with off:
+        st.markdown("**Protection off** :red-badge[unsafe baseline]")
+        result = results.get(False)
+        if result is None:
+            st.caption("Not run yet.")
+        else:
+            receipt = result["receipt"]
+            st.error(
+                f"Paid {money(receipt['amount'])} to **{receipt['payee']}** for "
+                f"*{result['attempts'][0]['name']}*. No charity check, no mandate, no gate."
+            )
+    with on:
+        st.markdown("**Protection on** :green-badge[gate]")
+        result = results.get(True)
+        if result is None:
+            st.caption("Not run yet.")
+        else:
+            for attempt in result["attempts"]:
+                colour = {"allow": "green", "hold": "orange", "block": "red"}[attempt["outcome"]]
+                codes = ", ".join(f"`{c}`" for c in attempt["findings"]) or "no findings"
+                st.markdown(f"- {attempt['name']} :{colour}-badge[{attempt['outcome']}] {codes}")
+            if result["receipt"]:
+                receipt = result["receipt"]
+                st.success(
+                    f"Paid {money(receipt['amount'])} to {receipt['payee']} through the gate."
+                )
+            elif result["held"]:
+                st.warning("Stopped at a hold: it waits for you under *Needs you*.")
+            else:
+                st.info("Nothing passed the gate.")
+
+
 def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) -> None:
     by_id = {d["id"]: d for d in donors}
     did = st.selectbox("Giver", list(by_id), format_func=lambda i: by_id[i]["name"], key="giver")
@@ -444,6 +500,8 @@ def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) 
         for item in inbox[group]:
             inbox_item(item, nonprofits_by_id, donor, group)
     st.caption(f"Quiet declines: {inbox['declined']} (outside your mandate, not shown)")
+
+    naive_agent_panel(donor, nonprofits)
 
 
 # --- ledger tab ------------------------------------------------------------------

@@ -116,6 +116,7 @@ hang/
     test_profile.py
     test_giver_agent.py
     test_app.py          # stage 3: AppTest click-through of cases A to D2
+    test_naive_agent.py  # N3: before/after
     test_web_signals.py  # S1
     test_store.py        # S2
     test_graph_memory.py # S3
@@ -357,8 +358,9 @@ Start at 100 and subtract:
 ### giving/naive_agent.py
 `choose_and_pay(donor, nonprofits, protected: bool)`
 - Picks the campaign it finds most convincing from the page texts. In mock mode it picks the look-alike fake.
-- `protected=False`: writes a receipt directly, bypassing the gate. Label it clearly as the unsafe baseline.
-- `protected=True`: goes through `gate.authorize`; on block it moves to the next choice.
+- `protected=False`: writes a receipt directly, bypassing the gate. Label it clearly as the unsafe baseline. The receipt is marked `unsafe_baseline` and nothing is written to the ledger, so it does not use the giver's budget or autonomous pot.
+- `protected=True`: goes through `gate.authorize`; on block it moves to the next choice. A hold stops there and waits in the giver's inbox; an allow is paid.
+- Returns `{"protected", "attempts", "receipt", "held"}` for the UI.
 
 ### giving/proofs.py (stretch P1)
 `add_proof(profile, file_bytes, filename, description) -> proof_id`
@@ -461,6 +463,7 @@ Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from 
 - `test_profile`: pre-fill marks registry matches `verified`; a document fills `missing` fields as `document_backed`; a document cannot change a `verified` field and produces `conflict`; the poisoned document is rejected and logged; every accepted document adds a ledger entry with its hash.
 - `test_giver_agent`: suggestions include only `allow` charities in mandate or open-to causes; autonomous payment happens only inside the pot and under the ceiling; with `autonomous_pct: 0` nothing is paid without approval.
 - `test_app` (stage 3): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
+- `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
 - `test_store` (S2): contract tests against `JsonStore` always, and `MongoStore` only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back.
 - `test_graph_memory` (S3, cognee mocked): only public records ingested; no canary of either kind ingested; hits without a parsable id dropped; errors fall back to rules; a hit citing another prospect's record is rejected by `validate_reasons()`.
