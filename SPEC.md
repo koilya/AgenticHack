@@ -420,6 +420,8 @@ get_store() -> Store                     # picks by STORE setting
 
 Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from `find_related()`, scores them with the same weights, and still runs `validate_reasons()` on everything. An empty result falls back to rules. Wrap cognee's async calls in a small sync helper. Read cognee's current quickstart for the exact calls.
 
+As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cognify(datasets=[...])`, and `cognee.search(query_text=..., query_type=SearchType.CHUNKS, datasets=[...])`. CHUNKS makes no LLM call and returns the stored text unchanged, so the ids survive. The parser accepts both result shapes (per-dataset dicts wrapping `search_result`, or a bare list of chunks). `GraphHit` is defined in `graph_memory.py`. On the graph path the cited record's own type sets the weight, whatever its cause, so indirect connections can score; reason texts are built from our public records, never from cognee's text.
+
 ## 7. UI (app.py)
 
 **Nonprofit tab** (choose a nonprofit at the top)

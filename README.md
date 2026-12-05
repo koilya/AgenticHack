@@ -89,6 +89,18 @@ uv sync --extra search
 
 The charity check then searches for "<charity name> scam OR fraud warning". A result that names the charity next to words like scam, fraud or fake adds a `WEB_WARNINGS` finding. That can move a clean charity to *ask*, never to *block*. Any error or timeout means no finding.
 
+### cognee graph for the ranker (`PROSPECT_ENGINE=cognee`)
+
+```sh
+uv sync --extra graph
+uv run --env-file .env python scripts/build_graph.py     # ingest public prospect records, once
+```
+
+- Only public records are ingested. Searches use cognee's CHUNKS mode, which makes no LLM call.
+- Building the graph does call an LLM, and cognee reads its own settings from `.env`: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, and `EMBEDDING_PROVIDER` plus `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS`.
+- cognee and `llm.py` both read `LLM_MODEL`. Anthropic has no embeddings, so with Anthropic set `EMBEDDING_PROVIDER=fastembed`.
+- If the search fails or finds nothing, the ranker falls back to the rules.
+
 ### MongoDB (`STORE=mongo`)
 
 ```sh
