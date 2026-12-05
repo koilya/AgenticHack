@@ -1,0 +1,33 @@
+[project]
+name = "hang"
+version = "0.1.0"
+description = "Hackathon build: agents ask and give, nothing is paid until the charity is verified and the giver's rules are met."
+readme = "SPEC.md"
+requires-python = ">=3.11"
+dependencies = [
+    "streamlit>=1.40",
+]
+
+# Optional integrations (SPEC.md section 3). The offline demo needs none of them.
+[project.optional-dependencies]
+llm = ["anthropic>=0.40"]     # LLM_MODE=live
+search = ["youdotcom"]        # S1, LIVE_SEARCH=on
+mongo = ["pymongo>=4.8"]      # S2, STORE=mongo
+graph = ["cognee"]            # S3, PROSPECT_ENGINE=cognee
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
