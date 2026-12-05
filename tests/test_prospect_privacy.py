@@ -165,10 +165,10 @@ def test_draft_ask_for_prospect(prompts):
     ask = draft_ask(nonprofit, prospect)
 
     assert (ask.nonprofit_id, ask.target_kind, ask.target_ref) == ("n1", "prospect", "p2")
-    assert (ask.amount, ask.purpose) == (4000, "Winter shelter drive")
+    assert (ask.amount, ask.purpose) == (4000, "Defensible space gravel grants")
     assert ask.reasons == prospect.reasons
     assert ask.id.startswith("ask-")
-    for snippet in ("Coastal Wildfire Relief Fund", "Winter shelter drive", "$4,000"):
+    for snippet in ("Rebuild Paradise Foundation", "Defensible space gravel grants", "$4,000"):
         assert snippet in ask.text
     assert all(r.text in ask.text for r in prospect.reasons)
     assert "{" not in ask.text
@@ -182,8 +182,8 @@ def test_draft_ask_for_anonymous_giver_has_no_reasons(prompts):
     ask = draft_ask(nonprofit, match)
 
     assert (ask.target_kind, ask.target_ref, ask.reasons) == ("giver", "giver-0123abcd", [])
-    assert (ask.amount, ask.purpose) == (110000, "Cold storage expansion")
-    assert "Tri-County Food Bank Network" in ask.text and "$110,000" in ask.text
+    assert (ask.amount, ask.purpose) == (110000, "Farmworker community food distributions")
+    assert "Central California Food Bank" in ask.text and "$110,000" in ask.text
     assert "{" not in ask.text
     [prompt] = prompts
     assert "public records" not in prompt
@@ -203,7 +203,7 @@ def test_draft_ask_rejects_other_targets():
 def test_live_text_with_braces_is_left_alone(monkeypatch):
     monkeypatch.setattr(llm, "complete", lambda prompt, tag: "Support {us} at {name}")
     ask = draft_ask(NONPROFITS["n1"], Prospect("p1", 3, []))
-    assert ask.text == "Support {us} at Coastal Wildfire Relief Fund"
+    assert ask.text == "Support {us} at Rebuild Paradise Foundation"
 
 
 # --- llm -----------------------------------------------------------------------------

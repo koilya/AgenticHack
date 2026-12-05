@@ -3,6 +3,7 @@
 Each line is one entry plus `prev_hash` and
 `entry_hash = sha256(prev_hash + canonical_json(entry))`, where `entry` is the line
 without those two keys. Editing, deleting or reordering any line breaks the chain.
+Lines are stored through giving/store.py; LEDGER_PATH is where the JSON store keeps them.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+
+from giving.store import get_store
 
 LEDGER_PATH = Path(__file__).resolve().parent.parent / "out" / "ledger.jsonl"
 GENESIS = "0" * 64
@@ -32,10 +35,7 @@ def _hash(prev_hash: str, entry: dict) -> str:
 
 def entries() -> list[dict]:
     """Every line of the ledger, oldest first, including prev_hash and entry_hash."""
-    if not LEDGER_PATH.exists():
-        return []
-    with LEDGER_PATH.open(encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    return get_store().read_ledger()
 
 
 def append(entry: dict) -> str:
@@ -49,9 +49,7 @@ def append(entry: dict) -> str:
     existing = entries()
     prev_hash = existing[-1]["entry_hash"] if existing else GENESIS
     entry_hash = _hash(prev_hash, entry)
-    LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with LEDGER_PATH.open("a", encoding="utf-8") as f:
-        f.write(canonical_json({**entry, "prev_hash": prev_hash, "entry_hash": entry_hash}) + "\n")
+    get_store().append_ledger({**entry, "prev_hash": prev_hash, "entry_hash": entry_hash})
     return entry_hash
 
 

@@ -27,6 +27,7 @@ Before saying any code change is finished, run these and report the results:
 uv run ruff format .
 uv run ruff check .
 uv run pytest
+npm --prefix web run build                # once web/ exists (stage U2 on): type-check + build
 ```
 
 If something fails, say so and show the output. Do not call the work done. A hook already runs `ruff format` on each Python file you edit, but still run the full set before finishing.
@@ -41,10 +42,15 @@ uv sync --extra mongo                     # add an optional integration (llm, se
 cp .env.example .env                      # once; offline defaults work as-is
 uv run pytest                             # all tests
 uv run pytest tests/test_policy.py -q     # one file
-uv run --env-file .env streamlit run app.py
+uv run --env-file .env uvicorn server:app --reload   # web API (+ built UI at /), port 8000
+npm --prefix web install                  # once
+npm --prefix web run dev                  # UI dev server on :5173, proxies /api to :8000
+npm --prefix web run build                # build web/dist, then the API serves it at /
+uv run --env-file .env streamlit run app.py          # old UI, backup until stage U5
 uv run ruff check . && uv run ruff format .
 ```
 
 - Add dependencies with `uv add <pkg>` (or `uv add --optional <extra> <pkg>`), never by hand-editing and never with pip. Commit `uv.lock`.
 - Tests must pass with the offline defaults and no network. Mock every external client.
-- Never commit `.env`, or anything under `out/`.
+- Add frontend packages with `npm --prefix web install <pkg>` and commit `web/package-lock.json`.
+- Never commit `.env`, anything under `out/`, `web/node_modules/` or `web/dist/`.
