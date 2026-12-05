@@ -5,6 +5,7 @@ cognee is replaced by a fake module with async functions: no network, no models.
 
 import asyncio
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -23,17 +24,19 @@ DONORS = json.loads((DATA / "donors.json").read_text())
 
 
 class FakeCognee(types.SimpleNamespace):
-    """Records calls; `results` is what search returns, `error` what it raises."""
+    """Records calls. `answer` is what graph search returns, `results` what similarity
+    (CHUNKS) search returns; `error` is raised by every search."""
 
     def __init__(self):
         super().__init__(
             added=[],
             cognified=[],
             searches=[],
+            answer=[],
             results=[],
             error=None,
             delay=0.0,
-            SearchType=types.SimpleNamespace(CHUNKS="CHUNKS"),
+            SearchType=types.SimpleNamespace(CHUNKS="CHUNKS", GRAPH_COMPLETION="GRAPH_COMPLETION"),
         )
 
     async def add(self, data, dataset_name="main_dataset"):
@@ -48,13 +51,14 @@ class FakeCognee(types.SimpleNamespace):
             await asyncio.sleep(self.delay)
         if self.error:
             raise self.error
-        return self.results
+        return self.answer if kwargs["query_type"] == "GRAPH_COMPLETION" else self.results
 
 
 @pytest.fixture
 def cognee(monkeypatch):
     fake = FakeCognee()
     monkeypatch.setitem(sys.modules, "cognee", fake)
+    monkeypatch.setattr(graph_memory, "_CACHE", {})
     monkeypatch.setenv("PROSPECT_ENGINE", "cognee")
     monkeypatch.setenv("LLM_MODE", "mock")
     return fake
@@ -106,12 +110,57 @@ def test_record_text_format():
 # --- find_related -----------------------------------------------------------------------
 
 
-def test_search_uses_chunks_the_dataset_and_the_nonprofit_only(cognee):
-    graph_memory.find_related(NONPROFITS["n1"])
-    [call] = cognee.searches
-    assert call["query_type"] == "CHUNKS"
+def answer(*lines):
+    """A graph-completion result: the model's answer text, wrapped per dataset."""
+    return [{"dataset_name": graph_memory.DATASET, "search_result": ["\n".join(lines)]}]
+
+
+def test_graph_search_comes_first_with_the_id_prompt(cognee):
+    cognee.answer = answer("[p5-r1]", "[p1-r1]")
+    hits = graph_memory.find_related(NONPROFITS["n1"])
+    [call] = cognee.searches  # no similarity search needed
+    assert call["query_type"] == "GRAPH_COMPLETION"
+    assert call["system_prompt"] == graph_memory.GRAPH_PROMPT
     assert call["datasets"] == [graph_memory.DATASET]
     assert call["query_text"] == "disaster relief: Emergency housing after wildfires"
+    assert [h.record_id for h in hits] == ["p5-r1", "p1-r1"]  # the answer's order
+
+
+def test_similarity_search_when_the_graph_names_no_ids(cognee):
+    cognee.answer = answer("I could not find any relevant records.")
+    cognee.results = chunks(text_for("p2-r1"))
+    hits = graph_memory.find_related(NONPROFITS["n1"])
+    assert [c["query_type"] for c in cognee.searches] == ["GRAPH_COMPLETION", "CHUNKS"]
+    assert [h.record_id for h in hits] == ["p2-r1"]
+
+
+def test_similarity_search_when_the_graph_fails(cognee, monkeypatch):
+    def graph_down(cognee, query):
+        raise RuntimeError("LLM unavailable")
+
+    monkeypatch.setattr(graph_memory, "_graph_search", graph_down)
+    cognee.results = chunks(text_for("p2-r1"))
+    assert [h.record_id for h in graph_memory.find_related(NONPROFITS["n1"])] == ["p2-r1"]
+
+
+def test_results_are_cached_per_query(cognee):
+    cognee.answer = answer("[p5-r1]")
+    graph_memory.find_related(NONPROFITS["n1"])
+    graph_memory.find_related(NONPROFITS["n1"])
+    assert len(cognee.searches) == 1
+
+
+def test_an_invented_or_private_id_in_the_answer_never_reaches_a_nonprofit(cognee):
+    cognee.answer = answer("[p1-r3]", "[p9-r9]", "[p2-r1]", "made-up text")
+    ranked = prospect.find_prospects(NONPROFITS["n1"], PROSPECTS)
+    assert [p.prospect_id for p in ranked] == ["p2"]
+    assert "CANARY" not in json.dumps([r.__dict__ for p in ranked for r in p.reasons])
+
+
+def test_session_memory_is_switched_off(cognee, monkeypatch):
+    monkeypatch.delenv("CACHING", raising=False)
+    graph_memory.find_related(NONPROFITS["n1"])
+    assert os.environ["CACHING"] == "false"
 
 
 @pytest.mark.parametrize("wrapped", [True, False])

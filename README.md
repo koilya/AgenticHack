@@ -97,7 +97,14 @@ uv sync --extra graph
 uv run --env-file .env python scripts/build_graph.py     # ingest public prospect records, once
 ```
 
-- Only public records are ingested. Searches use cognee's CHUNKS mode, which makes no LLM call.
+- Only public records are ingested.
+- **How a search works:**
+  - First, Claude reads cognee's knowledge graph and names the records that connect a person to the nonprofit's cause, directly or through shared organisations.
+  - If that fails, a plain similarity search runs instead (no LLM call).
+  - If both find nothing, the exact-tag rules run.
+  - Record ids are only pointers: every reason shown comes from our own public data.
+- Each nonprofit's search runs once per app session and is then cached. The first one takes a few seconds while cognee loads.
+- cognee's session memory is switched off in code, so one search never colours the next.
 - Building the graph calls Claude through `cognee[anthropic]`. cognee reads its own settings from `.env`, and `.env.example` lists them: `LLM_PROVIDER=anthropic`, `LLM_API_KEY` (an Anthropic key, which can be the same as `ANTHROPIC_API_KEY`), and local `fastembed` embeddings.
 - cognee and `llm.py` share `LLM_MODEL`. A bare name like `claude-sonnet-5-5` works for both, because cognee strips an `anthropic/` prefix itself.
 - The first build downloads the embedding model.

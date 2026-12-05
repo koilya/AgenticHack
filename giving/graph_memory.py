@@ -4,11 +4,20 @@ build_graph(prospects) ingests public records only, one short text each, startin
 the record id in brackets, into one dataset. Givers, mandates and private records are
 never ingested (SPEC.md section 2).
 
-find_related(nonprofit) queries with the nonprofit's cause and mission, using cognee's
-CHUNKS search: no LLM call, and the stored text comes back unchanged, so the `[pN-rM]`
-ids survive. Hits come back closest first; anything farther than MAX_DISTANCE, or without
-a parsable id, is discarded. Any error or a 10-second
-timeout returns [], and prospect.find_prospects falls back to the rules.
+find_related(nonprofit) queries with the nonprofit's cause and mission:
+1. Graph search (GRAPH_COMPLETION): Claude reads the knowledge graph built from the
+   records and answers with the ids of the relevant records, most relevant first. This
+   follows links such as shared organisations and related causes.
+2. If that fails or names no ids, a similarity search (CHUNKS): no LLM call, the stored
+   texts come back closest first, and anything farther than MAX_DISTANCE is dropped.
+3. If that also finds nothing, prospect.find_prospects falls back to the rules.
+Only `[pN-rM]` ids are taken from cognee. They are pointers: the prospect ranker rebuilds
+every reason from our own public records and drops any id that is not one of them, so an
+invented or private id never reaches a nonprofit. Each step has a 10-second timeout, and
+answers are cached per query for the life of the process.
+
+cognee's session memory is switched off (CACHING=false): otherwise earlier questions and
+answers are fed into later searches, so one nonprofit's results would colour another's.
 
 cognee is async only and reads its own settings (LLM_PROVIDER, LLM_API_KEY,
 EMBEDDING_PROVIDER, ...) from the environment; see README.md. It is imported lazily so
@@ -19,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from dataclasses import dataclass
 
@@ -33,6 +43,15 @@ TOP_K = 15
 # matches sit under ~0.70 and unrelated ones at 0.75 or more.
 MAX_DISTANCE = 0.72
 RECORD_ID = re.compile(r"\[(p\d+)-(r\d+)\]")
+GRAPH_PROMPT = (
+    "You match a nonprofit to potential donors using a knowledge graph built from public "
+    "records. Each record's text starts with its id in square brackets, like [p5-r1]. "
+    "Return only the ids of records that connect a person to the nonprofit's cause or "
+    "mission, directly or through a shared organisation or related cause, one per line, "
+    "most relevant first. Output only ids in square brackets. Never invent an id."
+)
+
+_CACHE: dict[str, list[GraphHit]] = {}
 
 
 @dataclass
@@ -51,16 +70,18 @@ def record_text(prospect: dict, record: dict) -> str:
 
 
 def _cognee():
+    # Session memory off before cognee reads its settings; see the module docstring.
+    os.environ.setdefault("CACHING", "false")
     import cognee  # optional extra: uv sync --extra graph
 
     return cognee
 
 
-def _chunks_type(cognee):
+def _search_type(cognee, name: str):
     search_type = getattr(cognee, "SearchType", None)
     if search_type is None:
         from cognee.modules.search.types import SearchType as search_type
-    return search_type.CHUNKS
+    return getattr(search_type, name)
 
 
 def _run(coro, timeout: float | None):
@@ -109,28 +130,60 @@ def _texts(results) -> list[str]:
     return [t for t, d in chunks if not isinstance(d, int | float) or d <= MAX_DISTANCE]
 
 
-def find_related(nonprofit: dict) -> list[GraphHit]:
-    query = f"{nonprofit['cause'].replace('_', ' ')}: {nonprofit['mission']}"
-    try:
-        cognee = _cognee()
-        results = _run(
-            cognee.search(
-                query_text=query,
-                query_type=_chunks_type(cognee),
-                datasets=[DATASET],
-                top_k=TOP_K,
-            ),
-            timeout=TIMEOUT_SECONDS,
-        )
-    except Exception as exc:  # noqa: BLE001 - any failure falls back to the rules
-        log.warning("cognee search failed, using the rules instead: %s", type(exc).__name__)
-        return []
-
+def _hits(texts: list[str]) -> list[GraphHit]:
     hits, seen = [], set()
-    for text in _texts(results):
+    for text in texts:
         for match in RECORD_ID.finditer(text):
             record_id = f"{match.group(1)}-{match.group(2)}"
             if record_id not in seen:
                 seen.add(record_id)
                 hits.append(GraphHit(match.group(1), record_id, text))
     return hits
+
+
+def _graph_search(cognee, query: str) -> list[GraphHit]:
+    results = _run(
+        cognee.search(
+            query_text=query,
+            query_type=_search_type(cognee, "GRAPH_COMPLETION"),
+            datasets=[DATASET],
+            system_prompt=GRAPH_PROMPT,
+        ),
+        timeout=TIMEOUT_SECONDS,
+    )
+    return _hits([text for text, _ in _chunks(results)])  # answer order is relevance order
+
+
+def _similarity_search(cognee, query: str) -> list[GraphHit]:
+    results = _run(
+        cognee.search(
+            query_text=query,
+            query_type=_search_type(cognee, "CHUNKS"),
+            datasets=[DATASET],
+            top_k=TOP_K,
+        ),
+        timeout=TIMEOUT_SECONDS,
+    )
+    return _hits(_texts(results))
+
+
+def find_related(nonprofit: dict) -> list[GraphHit]:
+    query = f"{nonprofit['cause'].replace('_', ' ')}: {nonprofit['mission']}"
+    if query in _CACHE:
+        return list(_CACHE[query])
+    try:
+        cognee = _cognee()
+    except Exception as exc:  # noqa: BLE001 - not installed or misconfigured: use the rules
+        log.warning("cognee unavailable, using the rules instead: %s", type(exc).__name__)
+        return []
+
+    for step in (_graph_search, _similarity_search):
+        try:
+            hits = step(cognee, query)
+        except Exception as exc:  # noqa: BLE001 - try the next step
+            log.warning("cognee %s failed: %s", step.__name__.strip("_"), type(exc).__name__)
+            continue
+        if hits:
+            _CACHE[query] = hits
+            return list(hits)
+    return []
