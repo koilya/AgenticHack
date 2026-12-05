@@ -117,6 +117,7 @@ hang/
     test_giver_agent.py
     test_app.py          # stage 3: AppTest click-through of cases A to D2
     test_naive_agent.py  # N3: before/after
+    test_proofs.py       # P1
     test_web_signals.py  # S1
     test_store.py        # S2
     test_graph_memory.py # S3
@@ -368,6 +369,7 @@ Start at 100 and subtract:
 - Stores filename, description, SHA-256 and timestamp on the profile and appends a `proof` ledger entry.
 - Shown to givers as "evidence supplied by the nonprofit, not verified by the platform".
 - Does not change scores, rankings or gift sizes.
+- Uploads are untrusted: the description, and the file when it decodes as text, are scanned with the charity check's instruction patterns; a match raises `ValueError` and nothing is stored or logged.
 
 ### giving/web_signals.py (stage S1)
 `web_warnings(nonprofit_name) -> list[WebHit]` where `WebHit(title, url, snippet)`
@@ -469,6 +471,7 @@ As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cogn
 - `test_giver_agent`: suggestions include only `allow` charities in mandate or open-to causes; autonomous payment happens only inside the pot and under the ceiling; with `autonomous_pct: 0` nothing is paid without approval.
 - `test_app` (stage 3): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
 - `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
+- `test_proofs` (P1): hash stored and logged; agents see the "not verified by the platform" note; proofs change no check, field or suggestion; uploads with agent instructions are refused.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
 - `test_store` (S2): contract tests against `JsonStore` always, against `MongoStore` with an in-memory fake client always, and against a real `MongoStore` (database `hang_test`) only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back.
 - `test_graph_memory` (S3, cognee mocked): only public records ingested; no canary of either kind ingested; hits without a parsable id dropped; errors fall back to rules; a hit citing another prospect's record is rejected by `validate_reasons()`.
@@ -519,7 +522,7 @@ Times are effort estimates for two people in parallel.
 5. N2: describe anonymous matching in the pitch instead of showing it.
 6. Never cut: charity check, mandate screening, gate, the pay refusal, the ledger, and case C.
 
-**Sponsor stages:** start none until stage 3 works in the browser. Do at most two. Record the backup video on the offline defaults first.
+**Sponsor stages:** start none until stage 3 works in the browser. Do at most two. Record the backup video on the offline defaults first. (Decision for this build: all three, S1 to S3, were built; each stays off by default.)
 
 ## 11. Three-minute demo
 

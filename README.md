@@ -36,6 +36,7 @@ This follows the three-minute demo in SPEC.md section 11. Delete `out/` first fo
 **1. Nonprofit tab: Coastal Wildfire Relief Fund**
 - **Receiver profile:** every field has a status badge (verified, public, document backed, self declared, conflict, missing). Turn on **View as agent** to see the JSON that giver agents read.
 - **Document drop:** switch to **Little Creek Literacy Project**, which is the sparse one, and drop `data/documents/annual-report.txt` into the chat. Its missing fields become *document backed*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
+- **Proofs:** upload evidence such as a photo or report, with a short description. Givers see it marked *not verified by the platform*, and it never changes a score.
 - **Public prospects:** ranked from public records only, each reason with its source record. Click **Draft outreach text**.
 - **Interested givers:** givers appear anonymously and only if they opted in. Click **Send ask through the platform**: the giver's own agent screens the ask. The nonprofit is not told the outcome.
 

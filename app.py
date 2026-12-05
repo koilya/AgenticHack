@@ -25,6 +25,7 @@ from giving import (
     naive_agent,
     pay,
     profile,
+    proofs,
     prospect,
 )
 from giving.store import Store, get_store
@@ -221,6 +222,31 @@ def profile_fields(nonprofit: dict, registry: list[dict]) -> None:
     st.markdown("\n".join(rows))
 
 
+def proofs_panel(nonprofit: dict, registry: list[dict]) -> None:
+    st.header("Proofs")
+    st.caption("Shown to givers as " + proofs.PROOF_NOTE + ". Proofs never change scores.")
+    nid = nonprofit["id"]
+    with st.form(f"proof-form-{nid}", clear_on_submit=True):
+        upload = st.file_uploader("Proof file", key=f"proof-file-{nid}")
+        description = st.text_input("What does it show?", key=f"proof-desc-{nid}")
+        if st.form_submit_button("Add proof") and upload is not None:
+            current = get_profile(nonprofit, registry)
+            try:
+                proofs.add_proof(current, upload.getvalue(), upload.name, description)
+                store().save_profile(current)
+                st.success(f"Added {upload.name}.")
+            except ValueError as exc:
+                st.error(str(exc))
+    listed = get_profile(nonprofit, registry).proofs
+    if not listed:
+        st.caption("No proofs yet.")
+    for proof in listed:
+        st.markdown(
+            f"- **{md(proof['filename'])}**: {md(proof['description']) or '—'} · "
+            f"`sha256 {proof['sha256'][:16]}…` :gray-badge[not verified by the platform]"
+        )
+
+
 def interested_givers_panel(nonprofit: dict, donors: list[dict]) -> None:
     st.subheader("Interested givers on the platform")
     st.caption(
@@ -278,6 +304,7 @@ def nonprofit_tab(
     )
 
     profile_panel(nonprofit, registry)
+    proofs_panel(nonprofit, registry)
 
     st.header("Outreach")
     st.subheader("Public prospects")
@@ -582,6 +609,11 @@ def suggestions_panel(
             badge = " :orange-badge[waiting in your inbox]" if waiting else ""
             st.markdown(f"**{nonprofit['name']}** · {money(suggestion.amount)}{badge}")
             st.caption(suggestion.why)
+            supplied = len(get_profile(nonprofit, registry).proofs)
+            if supplied:
+                st.caption(
+                    f"{supplied} proof(s) supplied by the nonprofit, not verified by the platform."
+                )
             if st.button("Confirm", key=f"confirm-{suggestion.nonprofit_id}"):
                 decision = pending.get(suggestion.nonprofit_id)
                 try:
