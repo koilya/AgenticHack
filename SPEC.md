@@ -58,8 +58,8 @@ One-line pitch: *agents can ask and agents can give, but nothing is paid until t
 - pytest for tests
 - JSON files for data, JSONL for the ledger. No database by default.
 - LLM behind one function, `llm.complete(prompt, tag) -> str`, in `llm.py`
-  - `LLM_MODE=mock` (default): canned responses keyed by `tag`
-  - `LLM_MODE=live`: calls the Anthropic SDK using `LLM_MODEL` and `ANTHROPIC_API_KEY` from the environment
+  - `LLM_MODE=mock` (default): canned responses keyed by `tag`. The ask responses are templates with `{name}`, `{mission}`, `{campaign}`, `{amount}` and `{reasons}`; `ask.py` fills them only from the nonprofit's fields and the validated reasons, the same data that went into the prompt.
+  - `LLM_MODE=live`: calls the Anthropic SDK using `LLM_MODEL` and `ANTHROPIC_API_KEY` from the environment. If the SDK is missing, the call fails or the model declines, it logs a warning and returns the mock response.
   - Keep all provider code inside `llm.py`
 - Secrets from environment: `GATE_SECRET` (any random string), API keys if live. Every setting is listed in `.env.example`; copy it to `.env` (git-ignored) and run with `uv run --env-file .env`.
 - Optional sponsor integrations, each behind a setting:
@@ -237,8 +237,8 @@ Defaults: `Profile.documents` and `Profile.proofs` default to empty lists; `Deci
 `find_prospects(nonprofit, prospects) -> list[Prospect]`
 - Filter each prospect's records to `visibility == "public"` **before anything else**.
 - Score = cause overlap with public gifts and board seats (weights: gift 3, board seat 2, statement 1).
-- Each reason must reference one public record id. `validate_reasons()` drops any that do not.
-- Return the top 3.
+- Each reason must reference one public record id. `validate_reasons(reasons, prospect) -> list[Reason]` keeps only reasons whose `source_id` is a public record id of that same prospect, so a reason citing another prospect's record is dropped too.
+- Return the top 3 with a score above 0, highest first, ties broken by prospect id.
 
 ### giving/matchmaker.py (platform, private)
 `interested_givers(nonprofit, donors, ledger_entries) -> list[AnonymousMatch]`
