@@ -131,3 +131,31 @@ def test_receiver_profile_with_badges_and_agent_view(app):
     [agent_json] = app.json
     assert '"registration_status"' in agent_json.value
     assert '"charity_check"' in agent_json.value
+
+
+def test_case_g_interested_givers_and_send_through_platform(app):
+    from giving import matchmaker
+
+    app.selectbox(key="nonprofit").set_value("n1").run()
+    opted_in = matchmaker.handle_for("d1", "n1")
+    opted_out = matchmaker.handle_for("d3", "n1")
+    text = page_text(app)
+    assert f"`{opted_in}`" in text and f"`{opted_out}`" not in text
+    for donor in ("Marisol Varga-Lind", "Priya Okonkwo-Hale", "CANARY-MANDATE"):
+        assert donor not in text
+
+    app.button(key=f"route-n1-{opted_in}").click().run()
+    assert not app.exception
+    assert any("sent through the platform" in s.value for s in app.success)
+    # The ask arrives in d1's inbox; case A pays it autonomously.
+    [paid] = payments()
+    assert (paid["donor_id"], paid["autonomous"]) == ("d1", True)
+    assert "Paid by your agent (1)" in subheaders(app)
+
+
+def test_opt_out_on_screen_hides_the_giver(app):
+    from giving import matchmaker
+
+    app.toggle(key="mandate-d1-match_opt_in").set_value(False).run()
+    app.selectbox(key="nonprofit").set_value("n1").run()
+    assert f"`{matchmaker.handle_for('d1', 'n1')}`" not in page_text(app)

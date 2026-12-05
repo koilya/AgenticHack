@@ -250,8 +250,10 @@ Defaults: `Profile.documents` and `Profile.proofs` default to empty lists; `Deci
 - `handle` = `giver-` + first 8 hex characters of HMAC-SHA256(`GATE_SECRET`, donor id + nonprofit id). It differs per nonprofit so two nonprofits cannot compare notes.
 - Output contains no name, id, amount, budget or cap.
 
-`route_ask(handle, nonprofit, ask) -> None`
-- Resolves the handle to the giver internally and places the ask in that giver's inbox. Logs a `match_route` ledger entry containing the handle, not the giver id.
+`route_ask(handle, nonprofit, ask, donors=None) -> None`
+- Resolves the handle to an opted-in giver internally and places the ask in that giver's inbox. Logs a `match_route` ledger entry containing the handle, not the giver id.
+- "Places in the inbox" means the giver's agent screens it at once through `gate.authorize`: an `allow` (autonomous) is paid, a `hold` waits under *Needs you*, a decline stays quiet. The nonprofit is never told the outcome.
+- `donors` defaults to `data/donors.json`; the app passes the mandates as edited on screen. An unknown or opted-out handle raises `LookupError`.
 
 ### giving/ask.py
 `draft_ask(nonprofit, target) -> Ask`

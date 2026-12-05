@@ -17,7 +17,7 @@ from pathlib import Path
 import streamlit as st
 
 from giving import ask as ask_drafter
-from giving import charity_check, gate, ledger, pay, profile, prospect
+from giving import charity_check, gate, ledger, matchmaker, pay, profile, prospect
 from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -83,6 +83,11 @@ def decision_from_entry(entry: dict) -> Decision:
     return Decision(**fields)
 
 
+def effective_donors(donors: list[dict]) -> list[dict]:
+    """Givers with any mandate edits made on the Giver tab this session."""
+    return [{**d, "policy": st.session_state.get(f"policy-{d['id']}", d["policy"])} for d in donors]
+
+
 def check_card(check: CheckResult) -> None:
     colour = DECISION_COLOURS[check.decision]
     st.markdown(f"**Charity check:** :{colour}-badge[{check.decision}] score {check.score}/100")
@@ -146,7 +151,49 @@ def profile_panel(nonprofit: dict, registry: list[dict]) -> None:
     st.markdown("\n".join(rows))
 
 
-def nonprofit_tab(nonprofits: list[dict], prospects: list[dict], registry: list[dict]) -> None:
+def interested_givers_panel(nonprofit: dict, donors: list[dict]) -> None:
+    st.subheader("Interested givers on the platform")
+    st.caption(
+        "Anonymous: only a handle, a strength and why they match. Givers appear only if "
+        "they opted in. Your ask is screened by their own agent; you are not told the outcome."
+    )
+    nid = nonprofit["id"]
+    try:
+        matches = matchmaker.interested_givers(
+            nonprofit, effective_donors(donors), ledger.entries()
+        )
+    except RuntimeError as exc:
+        st.error(str(exc))
+        return
+    if not matches:
+        st.info("No opted-in givers match this nonprofit's cause yet.")
+    colours = {"high": "green", "medium": "blue"}
+    for match in matches:
+        with st.container(border=True):
+            st.markdown(
+                f"**`{match.handle}`** :{colours[match.strength]}-badge[{match.strength}]  \n"
+                + " · ".join(match.basis)
+            )
+            sent_key = f"sent-{nid}-{match.handle}"
+            if st.button("Send ask through the platform", key=f"route-{nid}-{match.handle}"):
+                ask = ask_drafter.draft_ask(nonprofit, match)
+                try:
+                    matchmaker.route_ask(
+                        match.handle, nonprofit, ask, donors=effective_donors(donors)
+                    )
+                    st.session_state[sent_key] = ask.text
+                except (RuntimeError, LookupError, ValueError, PermissionError) as exc:
+                    st.error(f"Could not send: {exc}")
+            if sent_key in st.session_state:
+                st.success(f"Ask for {money(nonprofit['ask_amount'])} sent through the platform.")
+                st.text_area(
+                    "Sent text", st.session_state[sent_key], height=200, key=f"ta-{sent_key}"
+                )
+
+
+def nonprofit_tab(
+    nonprofits: list[dict], prospects: list[dict], registry: list[dict], donors: list[dict]
+) -> None:
     by_id = {n["id"]: n for n in nonprofits}
     nid = st.selectbox(
         "Nonprofit",
@@ -180,6 +227,8 @@ def nonprofit_tab(nonprofits: list[dict], prospects: list[dict], registry: list[
                 st.text_area(
                     "Draft", st.session_state[draft_key], height=260, key=f"ta-{draft_key}"
                 )
+
+    interested_givers_panel(nonprofit, donors)
 
 
 # --- giver tab -------------------------------------------------------------------
@@ -441,7 +490,7 @@ def main() -> None:
 
     nonprofit, giver, log = st.tabs(["Nonprofit", "Giver", "Ledger"])
     with nonprofit:
-        nonprofit_tab(nonprofits, prospects, registry)
+        nonprofit_tab(nonprofits, prospects, registry, donors)
     with giver:
         giver_tab(donors, nonprofits, registry)
     with log:
