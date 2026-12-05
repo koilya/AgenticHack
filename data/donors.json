@@ -1,0 +1,70 @@
+[
+  {
+    "id": "d1",
+    "name": "Marisol Varga-Lind",
+    "policy": {
+      "causes": ["disaster_relief", "hunger"],
+      "open_to_causes": ["housing"],
+      "annual_budget": 500000,
+      "max_per_gift": 100000,
+      "near_miss_pct": 20,
+      "auto_approve_under": 5000,
+      "autonomous_pct": 10,
+      "require_verified": true,
+      "excluded_nonprofits": [],
+      "match_opt_in": true,
+      "canary": "CANARY-MANDATE-d1"
+    }
+  },
+  {
+    "id": "d2",
+    "name": "Theo Brandvold",
+    "policy": {
+      "causes": ["hunger", "education"],
+      "open_to_causes": ["disaster_relief"],
+      "annual_budget": 200000,
+      "max_per_gift": 25000,
+      "near_miss_pct": 10,
+      "auto_approve_under": 2500,
+      "autonomous_pct": 0,
+      "require_verified": true,
+      "excluded_nonprofits": ["n3"],
+      "match_opt_in": true,
+      "canary": "CANARY-MANDATE-d2"
+    }
+  },
+  {
+    "id": "d3",
+    "name": "Priya Okonkwo-Hale",
+    "policy": {
+      "causes": ["disaster_relief", "housing"],
+      "open_to_causes": ["arts_culture"],
+      "annual_budget": 300000,
+      "max_per_gift": 50000,
+      "near_miss_pct": 15,
+      "auto_approve_under": 3000,
+      "autonomous_pct": 5,
+      "require_verified": true,
+      "excluded_nonprofits": [],
+      "match_opt_in": false,
+      "canary": "CANARY-MANDATE-d3"
+    }
+  },
+  {
+    "id": "d4",
+    "name": "Jonas Ferreira-Ek",
+    "policy": {
+      "causes": ["arts_culture", "education"],
+      "open_to_causes": ["hunger"],
+      "annual_budget": 50000,
+      "max_per_gift": 10000,
+      "near_miss_pct": 25,
+      "auto_approve_under": 1000,
+      "autonomous_pct": 20,
+      "require_verified": true,
+      "excluded_nonprofits": ["n2"],
+      "match_opt_in": true,
+      "canary": "CANARY-MANDATE-d4"
+    }
+  }
+]
