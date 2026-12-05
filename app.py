@@ -109,7 +109,9 @@ def check_card(check: CheckResult) -> None:
 
 def decision_card(item: dict, nonprofit: dict, donor: dict, show_approve: bool) -> None:
     d: Decision = item["decision"]
-    tags = " · ".join(TAG_LABELS.get(t, t) for t in d.tags)
+    # A blocked ask never shows mandate tags: "autonomous" there would read as "would pay".
+    shown = [] if d.outcome == "block" else d.tags
+    tags = " · ".join(TAG_LABELS.get(t, t) for t in shown)
     title = f"{nonprofit['name']} · {money(d.amount)}" + (f" · {tags}" if tags else "")
     with st.expander(title, expanded=show_approve):
         st.caption(f"Cause: {nonprofit['cause']} · campaign: {nonprofit['campaign']}")
