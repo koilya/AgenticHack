@@ -423,6 +423,8 @@ get_store() -> Store                     # picks by STORE setting
 Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from `find_related()`, scores them with the same weights, and still runs `validate_reasons()` on everything. An empty result falls back to rules. Wrap cognee's async calls in a small sync helper. Read cognee's current quickstart for the exact calls.
 
 As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cognify(datasets=[...])`, and `cognee.search(query_text=..., query_type=SearchType.CHUNKS, datasets=[...])`. CHUNKS makes no LLM call and returns the stored text unchanged, so the ids survive. The parser accepts both result shapes (per-dataset dicts wrapping `search_result`, or a bare list of chunks). `GraphHit` is defined in `graph_memory.py`. On the graph path the cited record's own type sets the weight, whatever its cause, so indirect connections can score; reason texts are built from our public records, never from cognee's text.
+- Relevance: hits are taken closest first, and anything with a cosine distance above `MAX_DISTANCE` (0.72) is dropped. Measured with `all-MiniLM-L6-v2` over the demo records, real matches sit under about 0.70 and unrelated ones at 0.75 or more; without a cutoff every record comes back and every nonprofit gets the same ranking.
+- Tie-break (confirmed decision): on the graph path only, equal scores go to the prospect with the closer match, then the id. For the wildfire fund this puts the indirect prospect (p5, housing-trust board seat) third. The rules path still breaks ties by id.
 
 ## 7. UI (app.py)
 

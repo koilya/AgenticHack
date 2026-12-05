@@ -193,3 +193,35 @@ def test_privacy_holds_on_the_graph_path(cognee, monkeypatch):
             assert "CANARY" not in json.dumps([r.__dict__ for r in p.reasons])
             assert "CANARY" not in draft_ask(nonprofit, p).text
     assert sent and not any("CANARY" in s for s in sent)
+
+
+# --- relevance: distance cutoff and tie-break --------------------------------------------
+
+
+def scored(*pairs):
+    items = [{"text": text_for(rid), "score": d} for rid, d in pairs]
+    return [{"dataset_name": graph_memory.DATASET, "search_result": items}]
+
+
+def test_far_hits_are_dropped(cognee):
+    cognee.results = scored(("p2-r1", 0.44), ("p5-r1", 0.50), ("p4-r3", 0.82), ("p6-r2", 0.98))
+    hits = graph_memory.find_related(NONPROFITS["n1"])
+    assert [h.record_id for h in hits] == ["p2-r1", "p5-r1"]
+
+
+def test_hits_are_ordered_closest_first(cognee):
+    cognee.results = scored(("p3-r1", 0.55), ("p5-r1", 0.50))
+    assert [h.record_id for h in graph_memory.find_related(NONPROFITS["n1"])] == [
+        "p5-r1",
+        "p3-r1",
+    ]
+
+
+def test_graph_ties_go_to_the_closer_match(cognee):
+    # The wildfire fund, as measured live: p3 and p5 both score 2 (board seats); p5's
+    # record is closer, so p5 takes third place. The rules path still breaks ties by id.
+    cognee.results = scored(
+        ("p2-r2", 0.41), ("p2-r1", 0.44), ("p5-r1", 0.50), ("p1-r1", 0.51), ("p3-r1", 0.55)
+    )
+    ranked = prospect.find_prospects(NONPROFITS["n1"], PROSPECTS)
+    assert [(p.prospect_id, p.score) for p in ranked] == [("p2", 4), ("p1", 3), ("p5", 2)]

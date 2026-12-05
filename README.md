@@ -102,6 +102,7 @@ uv run --env-file .env python scripts/build_graph.py     # ingest public prospec
 - cognee and `llm.py` share `LLM_MODEL`. A bare name like `claude-sonnet-5-5` works for both, because cognee strips an `anthropic/` prefix itself.
 - The first build downloads the embedding model.
 - If the search fails or finds nothing, the ranker falls back to the rules.
+- In the demo, cognee surfaces one prospect the rules miss for the wildfire fund: Rafferty Nakagawa-Bell, who sits on the board of a housing trust rebuilding homes lost to fire.
 
 ### MongoDB (`STORE=mongo`)
 

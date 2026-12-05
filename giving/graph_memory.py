@@ -6,7 +6,8 @@ never ingested (SPEC.md section 2).
 
 find_related(nonprofit) queries with the nonprofit's cause and mission, using cognee's
 CHUNKS search: no LLM call, and the stored text comes back unchanged, so the `[pN-rM]`
-ids survive. Anything without a parsable id is discarded. Any error or a 10-second
+ids survive. Hits come back closest first; anything farther than MAX_DISTANCE, or without
+a parsable id, is discarded. Any error or a 10-second
 timeout returns [], and prospect.find_prospects falls back to the rules.
 
 cognee is async only and reads its own settings (LLM_PROVIDER, LLM_API_KEY,
@@ -28,6 +29,9 @@ log = logging.getLogger(__name__)
 DATASET = "prospect_public_records"
 TIMEOUT_SECONDS = 10
 TOP_K = 15
+# Cosine distance (lower is closer). With all-MiniLM-L6-v2 over these records, real
+# matches sit under ~0.70 and unrelated ones at 0.75 or more.
+MAX_DISTANCE = 0.72
 RECORD_ID = re.compile(r"\[(p\d+)-(r\d+)\]")
 
 
@@ -81,20 +85,28 @@ def build_graph(prospects: list[dict]) -> int:
     return len(texts)
 
 
-def _texts(results) -> list[str]:
-    """Chunk texts from either search result shape: per-dataset dicts wrapping
-    `search_result`, or a bare list of chunk dicts (or strings)."""
-    texts = []
+def _chunks(results) -> list[tuple[str, float | None]]:
+    """(text, distance) from either search result shape: per-dataset dicts wrapping
+    `search_result`, or a bare list of chunk dicts (or strings, with no distance)."""
+    chunks = []
     for item in results or []:
         if isinstance(item, dict) and "search_result" in item:
-            texts += _texts(item["search_result"])
+            chunks += _chunks(item["search_result"])
         elif isinstance(item, dict):
-            texts.append(str(item.get("text", "")))
+            chunks.append((str(item.get("text", "")), item.get("score")))
         elif isinstance(item, str):
-            texts.append(item)
+            chunks.append((item, None))
         else:
-            texts.append(str(getattr(item, "text", "") or ""))
-    return texts
+            chunks.append((str(getattr(item, "text", "") or ""), getattr(item, "score", None)))
+    return chunks
+
+
+def _texts(results) -> list[str]:
+    """Texts closest first, dropping anything farther than MAX_DISTANCE."""
+    chunks = _chunks(results)
+    if chunks and all(isinstance(d, int | float) for _, d in chunks):
+        chunks.sort(key=lambda c: c[1])
+    return [t for t, d in chunks if not isinstance(d, int | float) or d <= MAX_DISTANCE]
 
 
 def find_related(nonprofit: dict) -> list[GraphHit]:

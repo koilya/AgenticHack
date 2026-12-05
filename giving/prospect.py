@@ -41,7 +41,11 @@ def _from_graph(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
 
     by_id = {p["id"]: p for p in prospects}
     cited: dict[str, list[Reason]] = {}
-    for hit in graph_memory.find_related(nonprofit):
+    hits = graph_memory.find_related(nonprofit)  # closest first
+    position = {}
+    for i, hit in enumerate(hits):
+        position.setdefault(hit.record_id, i)
+    for hit in hits:
         prospect = by_id.get(hit.prospect_id)
         if prospect is None:
             continue
@@ -49,7 +53,7 @@ def _from_graph(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
         record = records.get(hit.record_id, {"id": hit.record_id, "text": "", "source": ""})
         cited.setdefault(hit.prospect_id, []).append(_reason(record))
 
-    ranked = []
+    ranked, closest = [], {}
     for pid, reasons in cited.items():
         prospect = by_id[pid]
         records = {r["id"]: r for r in public_records(prospect)}
@@ -58,7 +62,10 @@ def _from_graph(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
         score = sum(WEIGHTS[records[k]["type"]] for k in valid)
         if score > 0:
             ranked.append(Prospect(prospect_id=pid, score=score, reasons=list(valid.values())))
-    return _rank(ranked)
+            closest[pid] = min(position[k] for k in valid)
+    # Ties go to the prospect with the closer graph match, then the id.
+    ranked.sort(key=lambda p: (-p.score, closest[p.prospect_id], p.prospect_id))
+    return ranked[:TOP_N]
 
 
 def find_prospects(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
