@@ -46,7 +46,7 @@ The old Streamlit UI still works as a backup: `uv run --env-file .env streamlit 
 
 This follows the three-minute demo in SPEC.md section 11. For a clean run, delete `out/` and restart the server.
 
-**0. Choose an account.** The first screen is a role picker (there is no real sign-in). Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
+**0. Choose an account.** The first screen is a role picker (there is no real sign-in). It lists one account per role, Rebuild Paradise Foundation and Marisol Varga-Lind; every other account is in the account menu. Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
 
 **1. Nonprofit: Rebuild Paradise Foundation**
 - **Profile:** the header shows what giver agents see first: the charity check. Every field has a trust badge (verified, public, document-backed, self-declared, conflict, missing) and its source. **View as agent** shows the JSON that giver agents read.
