@@ -9,7 +9,7 @@ import pytest
 
 import llm
 from giving.ask import draft_ask
-from giving.prospect import find_prospects, public_records, validate_reasons
+from giving.prospect import find_prospects, max_score, public_records, validate_reasons
 from models import AnonymousMatch, Prospect, Reason
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -233,3 +233,15 @@ def test_live_failure_falls_back_to_mock(monkeypatch):
     monkeypatch.setenv("LLM_MODE", "live")
     monkeypatch.setattr(llm, "_live", broken)
     assert llm.complete("hello", "ask_giver") == llm.MOCK_RESPONSES["ask_giver"]
+
+
+def test_max_score_counts_only_public_records():
+    """The "score/max" shown on Outreach must not reveal how many private records exist."""
+    prospects = json.loads(
+        (Path(__file__).resolve().parent.parent / "data" / "prospects.json").read_text()
+    )
+    for p in prospects:
+        assert max_score(p) == 3 * len(public_records(p))
+        more_private = copy.deepcopy(p)
+        more_private["records"].append({**p["records"][-1], "id": "x", "visibility": "private"})
+        assert max_score(more_private) == max_score(p)

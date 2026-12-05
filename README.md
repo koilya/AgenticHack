@@ -1,4 +1,4 @@
-# Hang
+# HAND
 
 A two-sided giving platform where agents ask and agents give, but **nothing is paid until the charity is verified and the giver's own rules are met.**
 

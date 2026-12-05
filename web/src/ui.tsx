@@ -158,6 +158,21 @@ export function Score({ score, colour, size = 22 }: { score: number; colour?: st
   );
 }
 
+/** A fit score with its maximum in small type, like 3/9. */
+export function FitScore({ score, max }: { score: number; max: number }) {
+  return (
+    <div style={{ textAlign: "right" }} title={`${score} of a possible ${max}`}>
+      <div className="num" style={{ font: "700 26px/1 'Space Grotesk', sans-serif" }}>
+        {score}
+        <span style={{ fontSize: 14, fontWeight: 600, color: "#6B6E75" }}>/{max}</span>
+      </div>
+      <div className="lbl" style={{ fontSize: 11 }}>
+        Fit score
+      </div>
+    </div>
+  );
+}
+
 export function CheckCard({ check, emptyNote = "No findings." }: { check: Check; emptyNote?: string }) {
   const c = CHECK_COLOURS[check.decision];
   const penaltyColour = check.decision === "block" ? "#951E15" : "#714400";
@@ -412,9 +427,9 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="topbar-in">
-        <a href={href({ area: "home" })} aria-label="Hang home" className="brand">
+        <a href={href({ area: "home" })} aria-label="HAND home" className="brand">
           <Logo />
-          <span>Hang</span>
+          <span>HAND</span>
         </a>
         {nav}
         <div style={{ flex: "1 1 0" }} />

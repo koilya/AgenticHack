@@ -266,6 +266,9 @@ def test_run_ranks_events_with_your_funders_first(live):
     assert "Your funders there: North Valley Community Foundation" in summit["reasons"]
     assert [s["name"] for s in summit["speakers"]] == ["Dana Reyes", "Sam Ortiz"]
     assert forum["score"] == 2 and forum["speakers"] == []
+    # fits 2 + two of your funders 6 + three other funding orgs 3 + soon 1
+    assert events.MAX_SCORE == 12
+    assert all(e["score"] <= events.MAX_SCORE for e in run.events)
     assert seen[-1][-1]["status"] == "done"
 
 

@@ -122,7 +122,7 @@ def show_flash() -> None:
 
 
 def sidebar() -> None:
-    st.sidebar.title("Hang")
+    st.sidebar.title("HAND")
     st.sidebar.caption("Agents ask and give. Nothing is paid until the charity is verified.")
     st.sidebar.toggle(
         "Protection on",
@@ -704,7 +704,7 @@ def ledger_tab() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Hang", layout="wide")
+    st.set_page_config(page_title="HAND", layout="wide")
     sidebar()
     active = store()
     donors = active.load_donors()

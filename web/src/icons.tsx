@@ -143,9 +143,17 @@ export function Icon({
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+      {/* An open hand holding a coin. */}
       <rect x="1" y="1" width="26" height="26" rx="8" fill="#17191E" />
-      <path d="M14 5.5v5" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="14" cy="16" r="5.2" fill="#E8A65D" />
+      <g stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" fill="none">
+        <path d="M9.6 14.2V9.4" />
+        <path d="M12.5 13.2V7.3" />
+        <path d="M15.4 13.2V7.6" />
+        <path d="M18.3 14.2V9.8" />
+        <path d="M18.3 15.2l1.9-2.1" />
+      </g>
+      <path d="M8.5 13.4h11v3.9a5.6 5.6 0 0 1-5.6 5.6h-.1a5.3 5.3 0 0 1-5.3-5.3z" fill="#FFFFFF" />
+      <circle cx="14" cy="17.6" r="2.3" fill="#E8A65D" />
     </svg>
   );
 }

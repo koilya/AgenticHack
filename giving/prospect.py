@@ -24,6 +24,13 @@ def public_records(prospect: dict) -> list[dict]:
     return [r for r in prospect.get("records", []) if r.get("visibility") == "public"]
 
 
+def max_score(prospect: dict) -> int:
+    """The most this prospect could score: every scorable public record at the top weight.
+    Shown next to the fit score as "score/max"; it does not change any ranking."""
+    scorable = [r for r in public_records(prospect) if r.get("type") in WEIGHTS]
+    return max(WEIGHTS.values()) * len(scorable)
+
+
 def validate_reasons(reasons: list[Reason], prospect: dict) -> list[Reason]:
     """Keep only reasons whose source_id is a public record id of this prospect."""
     valid_ids = {r["id"] for r in public_records(prospect)}

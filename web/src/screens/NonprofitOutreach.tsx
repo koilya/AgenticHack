@@ -8,6 +8,7 @@ import { Icon } from "../icons";
 import { href } from "../route";
 import {
   Badge,
+  FitScore,
   LoadError,
   Loading,
   money,
@@ -87,14 +88,7 @@ function Prospects({ id, view }: { id: string; view: OutreachView }) {
                   {p.reasons.length} public record{p.reasons.length > 1 ? "s" : ""} cited
                 </div>
               </div>
-              <div style={{ textAlign: "right" }}>
-                <div className="num" style={{ font: "700 26px/1 'Space Grotesk', sans-serif" }}>
-                  {p.score}
-                </div>
-                <div className="lbl" style={{ fontSize: 11 }}>
-                  Fit score
-                </div>
-              </div>
+              <FitScore score={p.score} max={p.max_score} />
             </div>
             <ul className="reasons">
               {p.reasons.map((r) => (
@@ -243,14 +237,7 @@ function Funders({ id }: { id: string }) {
                 </Badge>
               </div>
             </div>
-            <div style={{ textAlign: "right" }}>
-              <div className="num" style={{ font: "700 26px/1 'Space Grotesk', sans-serif" }}>
-                {f.score}
-              </div>
-              <div className="lbl" style={{ fontSize: 11 }}>
-                Fit score
-              </div>
-            </div>
+            <FitScore score={f.score} max={f.max_score} />
           </div>
           <ul className="reasons">
             {f.reasons.map((r) => (
