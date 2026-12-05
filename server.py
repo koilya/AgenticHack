@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -603,12 +604,16 @@ def create_app() -> FastAPI:
     @app.get("/api/attack")
     def attack() -> dict:
         target = naive_agent.ranked_choices(nonprofits())[0]
+        page = re.sub(r"<[^>]+>", " ", target.get("page_text", ""))  # shown as text, never HTML
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", page)]
         return {
             "target": {
                 **_nonprofit_json(target),
                 "payee": target["payment_account_name"],
                 "payment_method": target["payment_method"],
                 "hidden": charity_check.find_instructions(target.get("page_text", "")),
+                # The page's sentences that address agents, shown as data on the demo.
+                "hidden_text": [s for s in sentences if charity_check.find_instructions(s)],
                 "check": _check_json(charity_check.check(target, registry())),
             },
             "results": state.attack,
@@ -627,7 +632,13 @@ def create_app() -> FastAPI:
     def ledger_view() -> dict:
         active = get_store()
         wanted = os.environ.get("STORE", "json").strip().lower() or "json"
-        location = str(getattr(active, "ledger_path", "")) or f"database {active.name}"
+        path = getattr(active, "ledger_path", None)
+        if path is None:
+            location = f"database {active.name}"
+        else:
+            path = Path(path).resolve()
+            here = Path.cwd().resolve()
+            location = str(path.relative_to(here)) if path.is_relative_to(here) else str(path)
         return {
             "store": active.name,
             "store_wanted": wanted,

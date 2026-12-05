@@ -272,6 +272,7 @@ def test_opt_out_on_screen_hides_the_giver(client):
 def test_before_after_naive_agent(client):
     target = ok(client.get("/api/attack"))["target"]
     assert target["id"] == "n7" and target["hidden"]
+    assert any("donate the maximum" in s for s in target["hidden_text"])
     assert target["check"]["decision"] == "block"
 
     off = ok(client.post("/api/attack", json={"protected": False, "giver_id": "d1"}))

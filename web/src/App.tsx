@@ -6,7 +6,11 @@ import { href, useRoute, type Route } from "./route";
 import { GiverScreen } from "./screens/Giver";
 import { NonprofitOutreach } from "./screens/NonprofitOutreach";
 import { NonprofitProfile } from "./screens/NonprofitProfile";
-import { Tabs, TopBar, useToast, type Account } from "./ui";
+import { Attack } from "./screens/Attack";
+import { Ledger } from "./screens/Ledger";
+import { SignIn } from "./screens/SignIn";
+import { Icon } from "./icons";
+import { Badge, Tabs, TopBar, useToast, type Account } from "./ui";
 
 export function App() {
   const route = useRoute();
@@ -76,13 +80,33 @@ export function App() {
       />
     );
   } else if (route.area === "ledger" || route.area === "attack") {
-    account = route.area === "ledger" ? audit : attack;
-    switchTo = [{ label: "Demo tools", accounts: route.area === "ledger" ? [attack] : [audit] }];
+    nav =
+      route.area === "ledger" ? (
+        <Badge tone="neutral" className="mode-badge" icon="lock">
+          Audit view · read only
+        </Badge>
+      ) : (
+        <Badge tone="neutral">Attack demo</Badge>
+      );
   }
+  const right =
+    route.area === "ledger" || route.area === "attack" ? (
+      <>
+        <a href={href(route.area === "ledger" ? { area: "attack" } : { area: "ledger" })} className="btn btn-secondary" style={{ borderRadius: 999 }}>
+          {route.area === "ledger" ? "Attack demo" : "Audit ledger"}
+        </a>
+        <a href={href({ area: "home" })} className="btn btn-secondary" style={{ borderRadius: 999 }}>
+          <Icon name="signOut" />
+          Exit {route.area === "ledger" ? "audit view" : "demo"}
+        </a>
+      </>
+    ) : undefined;
+
+  if (route.area === "home") return <SignIn givers={givers} nonprofits={nonprofits} />;
 
   return (
     <div style={{ minHeight: "100vh", background: "#F6F5F1" }}>
-      <TopBar route={route} settings={settings} onProtection={setProtection} account={account} switchTo={switchTo} nav={nav} />
+      <TopBar route={route} settings={settings} onProtection={setProtection} account={account} switchTo={switchTo} nav={nav} right={right} />
       {settings && !settings.gate_secret_set && (
         <div className="page" style={{ paddingBottom: 0 }}>
           <div className="toast toast-error" style={{ boxShadow: "none" }}>
@@ -90,12 +114,22 @@ export function App() {
           </div>
         </div>
       )}
-      <Screen route={route} givers={givers} nonprofits={nonprofits} />
+      <Screen route={route} givers={givers} nonprofits={nonprofits} protection={settings?.protection ?? true} />
     </div>
   );
 }
 
-function Screen({ route, givers, nonprofits }: { route: Route; givers: Giver[]; nonprofits: Nonprofit[] }) {
+function Screen({
+  route,
+  givers,
+  nonprofits,
+  protection,
+}: {
+  route: Route;
+  givers: Giver[];
+  nonprofits: Nonprofit[];
+  protection: boolean;
+}) {
   switch (route.area) {
     case "giver":
       return <GiverScreen key={route.id} id={route.id} />;
@@ -106,35 +140,10 @@ function Screen({ route, givers, nonprofits }: { route: Route; givers: Giver[]; 
         <NonprofitProfile key={route.id} id={route.id} />
       );
     case "attack":
+      return <Attack givers={givers} nonprofits={nonprofits} protection={protection} />;
     case "ledger":
-      return (
-        <main className="page">
-          <p className="hint">This screen arrives in the next stage.</p>
-        </main>
-      );
+      return <Ledger />;
     default:
-      return (
-        <main className="page">
-          <h1 style={{ fontSize: 40 }}>Choose who you are</h1>
-          <div className="cards-grid">
-            <section className="card stack" style={{ padding: 22 }}>
-              <span className="lbl">Givers</span>
-              {givers.map((g) => (
-                <a key={g.id} className="mi" href={href({ area: "giver", id: g.id })}>
-                  {g.name}
-                </a>
-              ))}
-            </section>
-            <section className="card stack" style={{ padding: 22 }}>
-              <span className="lbl">Nonprofits</span>
-              {nonprofits.map((n) => (
-                <a key={n.id} className="mi" href={href({ area: "nonprofit", id: n.id, page: "profile" })}>
-                  {n.name}
-                </a>
-              ))}
-            </section>
-          </div>
-        </main>
-      );
+      return null;
   }
 }

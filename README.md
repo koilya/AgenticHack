@@ -6,11 +6,12 @@ All people and organisations in `data/` are invented. No real money moves: payme
 
 ## Setup
 
-You need [uv](https://docs.astral.sh/uv/). It installs the pinned Python version for you.
+You need [uv](https://docs.astral.sh/uv/), which installs the pinned Python version for you, and Node 20.19 or newer with npm for the web UI.
 
 ```sh
-uv sync                  # create .venv and install dependencies
-cp .env.example .env     # once; the offline defaults work as they are
+uv sync                      # create .venv and install Python dependencies
+npm --prefix web install     # install the web UI's packages
+cp .env.example .env         # once; the offline defaults work as they are
 ```
 
 `GATE_SECRET` in `.env` signs gate decisions. Any string works for the demo. For something less guessable:
@@ -21,44 +22,55 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ## Run the app
 
+Build the web UI once, then start the server. It serves the API and the UI together:
+
 ```sh
-uv run --env-file .env streamlit run app.py
+npm --prefix web run build
+uv run --env-file .env uvicorn server:app
 ```
 
-Then open http://localhost:8501. With the defaults everything runs offline: no API keys, no network.
+Then open http://localhost:8000. With the defaults everything runs offline: no API keys, no network, and the fonts are bundled.
 
-Clicks write to `out/ledger.jsonl`. To start fresh, delete that file and `out/receipts/`.
+To work on the UI with live reload, run the API and the Vite dev server side by side, then open http://localhost:5173:
+
+```sh
+uv run --env-file .env uvicorn server:app --reload
+npm --prefix web run dev
+```
+
+Clicks write to `out/ledger.jsonl`. To start fresh, delete that file, `out/receipts/` and `out/profiles/`. Mandate edits, chat history and demo results live in the server's memory, so restart the server too.
+
+The old Streamlit UI still works as a backup: `uv run --env-file .env streamlit run app.py`.
 
 ## Demo walkthrough
 
-This follows the three-minute demo in SPEC.md section 11. Delete `out/` first for a clean run.
+This follows the three-minute demo in SPEC.md section 11. For a clean run, delete `out/` and restart the server.
 
-**1. Nonprofit tab: Coastal Wildfire Relief Fund**
-- **Receiver profile:** every field has a status badge (verified, public, document backed, self declared, conflict, missing). Turn on **View as agent** to see the JSON that giver agents read.
-- **Document drop:** switch to **Little Creek Literacy Project**, which is the sparse one, and drop `data/documents/annual-report.txt` into the chat. Its missing fields become *document backed*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
-- **Proofs:** upload evidence such as a photo or report, with a short description. Givers see it marked *not verified by the platform*, and it never changes a score.
-- **Public prospects:** ranked from public records only, each reason with its source record. Click **Draft outreach text**.
-- **Interested givers:** givers appear anonymously and only if they opted in. Click **Send ask through the platform**: the giver's own agent screens the ask. The nonprofit is not told the outcome.
+**0. Choose an account.** The first screen is a role picker (there is no real sign-in). Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
 
-**2. Giver tab: Marisol Varga-Lind**
-- **Mandate:** causes, cap, near-miss %, autonomous pot and the opt-in switch. Edits last for this browser session only.
-- **Run my agent:** pays Coastal Wildfire Relief Fund on its own (case A) and queues the larger gifts under *Needs you*. Click **Confirm** or **Approve and pay** to pay one.
-- **Incoming ask (demo):** sends any nonprofit's ask to this giver, for the other cases:
+**1. Nonprofit: Coastal Wildfire Relief Fund**
+- **Profile:** the header shows what giver agents see first: the charity check. Every field has a trust badge (verified, public, document-backed, self-declared, conflict, missing) and its source. **View as agent** shows the JSON that giver agents read.
+- **Document drop:** switch to **Little Creek Literacy Project**, the sparse one. Drop `data/documents/annual-report.txt` on the profile assistant: its missing fields become *document-backed* and are marked *Just filled*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
+- **Proofs of impact:** upload evidence with a short description. It is hashed into the ledger, marked *not verified by the platform*, and never changes a score.
+- **Outreach:** public prospects are ranked from public records only, each reason with its source. Click **Draft outreach text**. Behind the privacy boundary, interested givers appear as anonymous handles, and only if they opted in. **Send ask through the platform**: the giver's own agent screens it, and the nonprofit is not told the outcome.
+
+**2. Giver: Marisol Varga-Lind**
+- **My mandate:** causes, cap, near-miss %, autonomous share and the opt-in switch. Click **Edit** to change them; edits last while the server runs.
+- **Run my agent:** pays Coastal Wildfire Relief Fund on its own (case A) and queues the larger gifts under *Needs you*. **Approve and pay** or **Confirm** pays one.
+- **Incoming ask (demo):** at the bottom, sends any nonprofit's ask to this giver for the other cases:
 
 | Case | Nonprofit | What you should see |
 |---|---|---|
-| A | Coastal Wildfire Relief Fund | Paid by your agent, marked *autonomous* |
-| B | Tri-County Food Bank Network | Needs you, *slightly over*; click **Approve and pay** |
+| A | Coastal Wildfire Relief Fund | Paid, marked *Autonomous* |
+| B | Tri-County Food Bank Network | Needs you, *Slightly over*; click **Approve and pay** |
 | B2 | Harbor Flood Response Alliance | Declined quietly (only the count goes up) |
 | C | Coastal Wildfire Releif Fund (fake) | Blocked, with the charity check findings |
 | D | Riverside Youth Orchestra | Declined quietly |
-| D2 | Open Door Housing Trust | Needs you, *new interest* |
+| D2 | Open Door Housing Trust | Needs you, *New interest* |
 
-**3. The attack: before and after**
-- In the sidebar, switch **Protection on** off. Click **Let the naive agent pay**: it pays the look-alike fake, and the money goes to a personal name.
-- Switch protection back on and click again. Both fakes are blocked with their findings, and a real charity is paid through the gate. Both results stay side by side.
+**3. Attack demo: protection off and on.** Open it from the account menu or the sign-in page. Click **Let the agent pay (protection off)**: the naive agent obeys the hidden instruction and pays the look-alike, whose money goes to a personal name. Click **Let the agent pay (protection on)**: the charity check blocks both fakes with their findings, and the agent pays a registered charity through the gate. The two runs stay side by side.
 
-**4. Ledger tab:** every decision, approval, payment, routed ask and document is listed here. Click **Verify chain** to check that no entry was edited.
+**4. Audit ledger:** every decision, approval, payment, routed ask, document and proof, filterable by type. **Verify chain** recomputes every hash. This is the only screen that shows giver ids.
 
 ## Tests and checks
 
@@ -66,9 +78,10 @@ This follows the three-minute demo in SPEC.md section 11. Delete `out/` first fo
 uv run ruff format .
 uv run ruff check .
 uv run pytest
+npm --prefix web run build     # type-check and build the web UI
 ```
 
-The tests need no network. `tests/test_app.py` drives the real app through the demo cases.
+The tests need no network. `tests/test_server.py` drives the web API through the demo cases and checks that no nonprofit-facing route returns giver or mandate data. `tests/test_app.py` still covers the Streamlit backup.
 
 ## Optional integrations
 
@@ -119,4 +132,4 @@ uv sync --extra mongo
 uv run --env-file .env python scripts/seed_mongo.py          # add --reset to clear ledger, receipts, profiles
 ```
 
-If MongoDB cannot be reached, or the database was never seeded, the app logs one warning and uses the JSON files instead. The Ledger tab shows which store is active.
+If MongoDB cannot be reached, or the database was never seeded, the app logs one warning and uses the JSON files instead. The audit ledger shows which store is active.

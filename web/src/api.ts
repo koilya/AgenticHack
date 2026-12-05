@@ -194,6 +194,7 @@ export interface AttackView {
     payee: string;
     payment_method: string;
     hidden: string[];
+    hidden_text: string[];
     check: Check;
   };
   results: { off?: NaiveResult; on?: NaiveResult };

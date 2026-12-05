@@ -326,6 +326,7 @@ export function TopBar({
   account,
   switchTo,
   nav,
+  right,
 }: {
   route: Route;
   settings: Settings | null;
@@ -333,6 +334,7 @@ export function TopBar({
   account: Account | null;
   switchTo: { label: string; accounts: (Account & { route: Route })[] }[];
   nav?: ReactNode;
+  right?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -391,6 +393,7 @@ export function TopBar({
             </button>
           </div>
         )}
+        {right}
         {account && (
           <div style={{ position: "relative" }} ref={menu}>
             <button
