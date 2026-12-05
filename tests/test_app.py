@@ -119,3 +119,15 @@ def test_nonprofit_outreach_shows_sourced_prospects_and_drafts(app):
     [draft] = [t for t in app.text_area if t.key == "ta-draft-n1-p1"]
     assert "Coastal Wildfire Relief Fund" in draft.value
     assert "CANARY" not in draft.value
+
+
+def test_receiver_profile_with_badges_and_agent_view(app):
+    app.selectbox(key="nonprofit").set_value("n6").run()
+    text = page_text(app)
+    assert "**legal name:** Little Creek Literacy Project :green-badge[verified]" in text
+    assert "**year founded:** — :orange-badge[missing]" in text
+    app.toggle(key="agent-view-n6").set_value(True).run()
+    assert not app.exception
+    [agent_json] = app.json
+    assert '"registration_status"' in agent_json.value
+    assert '"charity_check"' in agent_json.value

@@ -1,7 +1,6 @@
 """Streamlit UI: Nonprofit, Giver and Ledger tabs (SPEC.md section 7). Built in stage 3.
 
-Panels for modules that do not exist yet (profile, matchmaker, proofs, giver_agent,
-naive_agent, store) are left out. Until N2/N4 land, asks reach a giver's inbox through
+Panels for modules that do not exist yet are left out. Until N2/N4 land, asks reach a giver's inbox through
 the "Incoming ask (demo)" panel on the Giver tab. The inbox is rebuilt from the ledger
 on every run, so it survives a page reload.
 
@@ -18,8 +17,8 @@ from pathlib import Path
 import streamlit as st
 
 from giving import ask as ask_drafter
-from giving import gate, ledger, pay, prospect
-from models import Ask, CheckResult, Decision, Finding, PolicyResult
+from giving import charity_check, gate, ledger, pay, profile, prospect
+from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
 DATA = Path(__file__).resolve().parent / "data"
 SETTINGS = {
@@ -35,6 +34,14 @@ TAG_LABELS = {
     "new_interest": "new interest",
 }
 DECISION_COLOURS = {"allow": "green", "ask": "orange", "block": "red"}
+STATUS_COLOURS = {
+    "verified": "green",
+    "public": "blue",
+    "document_backed": "violet",
+    "self_declared": "gray",
+    "conflict": "red",
+    "missing": "orange",
+}
 
 
 # --- helpers -------------------------------------------------------------------
@@ -115,7 +122,31 @@ def sidebar() -> None:
 # --- nonprofit tab ---------------------------------------------------------------
 
 
-def nonprofit_tab(nonprofits: list[dict], prospects: list[dict]) -> None:
+def get_profile(nonprofit: dict, registry: list[dict]) -> Profile:
+    """The nonprofit's receiver profile, pre-filled once and kept for the session."""
+    key = f"profile-{nonprofit['id']}"
+    if key not in st.session_state:
+        st.session_state[key] = profile.prefill(nonprofit, registry)
+    return st.session_state[key]
+
+
+def profile_panel(nonprofit: dict, registry: list[dict]) -> None:
+    st.header("Receiver profile")
+    current = get_profile(nonprofit, registry)
+    if st.toggle("View as agent", key=f"agent-view-{nonprofit['id']}"):
+        check = charity_check.check(nonprofit, registry)
+        st.json(profile.to_agent_json(current, check))
+        return
+    rows = []
+    for name, field in current.fields.items():
+        badge = f":{STATUS_COLOURS[field.status]}-badge[{profile.label(field.status)}]"
+        value = md(field.value) if field.value else "—"
+        source = f" · *{md(field.source)}*" if field.source else ""
+        rows.append(f"- **{profile.label(name)}:** {value} {badge}{source}")
+    st.markdown("\n".join(rows))
+
+
+def nonprofit_tab(nonprofits: list[dict], prospects: list[dict], registry: list[dict]) -> None:
     by_id = {n["id"]: n for n in nonprofits}
     nid = st.selectbox(
         "Nonprofit",
@@ -128,6 +159,8 @@ def nonprofit_tab(nonprofits: list[dict], prospects: list[dict]) -> None:
         f"**{nonprofit['name']}** · {cause_label(nonprofit['cause'])} · "
         f"campaign *{md(nonprofit['campaign'])}* · asking {money(nonprofit['ask_amount'])}"
     )
+
+    profile_panel(nonprofit, registry)
 
     st.header("Outreach")
     st.subheader("Public prospects")
@@ -408,7 +441,7 @@ def main() -> None:
 
     nonprofit, giver, log = st.tabs(["Nonprofit", "Giver", "Ledger"])
     with nonprofit:
-        nonprofit_tab(nonprofits, prospects)
+        nonprofit_tab(nonprofits, prospects, registry)
     with giver:
         giver_tab(donors, nonprofits, registry)
     with log:
