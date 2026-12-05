@@ -90,7 +90,8 @@ export function SignIn({ givers: allGivers, nonprofits: allNonprofits }: { giver
           </ul>
         </div>
         <p style={{ margin: 0, fontSize: 14, color: "#5C5245" }}>
-          Hackathon demo. All people, charities and money are invented.
+          Hackathon demo. The nonprofits are real charities, apart from two fakes. Givers and prospects are invented,
+          and no money moves.
         </p>
       </section>
 
