@@ -12,10 +12,17 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from giving import store
+
 LEDGER_PATH = Path(__file__).resolve().parent.parent / "out" / "ledger.jsonl"
 GENESIS = "0" * 64
 ENTRY_TYPES = {"decision", "approval", "payment", "match_route", "document", "proof"}
 _CHAIN_KEYS = ("prev_hash", "entry_hash")
+
+
+def _store() -> store.Store:
+    # Read LEDGER_PATH at call time so tests can point it at a temp file.
+    return store.get_store(ledger_path=LEDGER_PATH)
 
 
 def canonical_json(obj) -> str:
@@ -32,10 +39,7 @@ def _hash(prev_hash: str, entry: dict) -> str:
 
 def entries() -> list[dict]:
     """Every line of the ledger, oldest first, including prev_hash and entry_hash."""
-    if not LEDGER_PATH.exists():
-        return []
-    with LEDGER_PATH.open(encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    return _store().read_ledger()
 
 
 def append(entry: dict) -> str:
@@ -49,9 +53,7 @@ def append(entry: dict) -> str:
     existing = entries()
     prev_hash = existing[-1]["entry_hash"] if existing else GENESIS
     entry_hash = _hash(prev_hash, entry)
-    LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with LEDGER_PATH.open("a", encoding="utf-8") as f:
-        f.write(canonical_json({**entry, "prev_hash": prev_hash, "entry_hash": entry_hash}) + "\n")
+    _store().append_ledger({**entry, "prev_hash": prev_hash, "entry_hash": entry_hash})
     return entry_hash
 
 

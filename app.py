@@ -13,14 +13,13 @@ ledger on every run, so nothing is screened or paid twice when Streamlit reruns.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from giving import gate, ledger, pay, prospect
+from giving import gate, ledger, pay, prospect, store
 from giving.ask import draft_ask
 from models import AnonymousMatch, CheckResult, Decision, Finding, PolicyResult
 
@@ -39,9 +38,8 @@ def money(amount: float) -> str:
     return f"${amount:,.0f}"
 
 
-@st.cache_data
 def load(name: str) -> list[dict]:
-    return json.loads((DATA / f"{name}.json").read_text())
+    return getattr(store.get_store(), f"load_{name}")()
 
 
 def by_id(items: list[dict]) -> dict[str, dict]:
@@ -146,7 +144,12 @@ def nonprofit_tab(nonprofits: list[dict], prospects: list[dict]) -> None:
     )
 
     st.subheader("Outreach: public prospects")
-    st.caption("Ranked from public records only. Every reason cites its source.")
+    engine = os.environ.get("PROSPECT_ENGINE", "rules")
+    st.caption(
+        f"Ranked from public records only, engine: **{engine}**"
+        + (" (cognee knowledge graph)" if engine == "cognee" else "")
+        + ". Every reason cites its source."
+    )
     people = by_id(prospects)
     ranked = prospect.find_prospects(nonprofit, prospects)
     if not ranked:
@@ -269,7 +272,7 @@ def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) 
 
 
 def ledger_tab(nonprofits: list[dict]) -> None:
-    st.caption("Active store: json · out/ledger.jsonl (append-only, hash-chained)")
+    st.caption(f"Active store: **{store.get_store().label}** · append-only, hash-chained")
     rows = [
         {
             "#": n,
@@ -335,6 +338,10 @@ def sidebar() -> None:
         ("PROSPECT_ENGINE", "rules"),
     ]:
         st.sidebar.markdown(f"`{name}` = `{os.environ.get(name, default)}`")
+    st.sidebar.caption(
+        "Sponsor tools: MongoDB Atlas (STORE=mongo), You.com web warnings "
+        "(LIVE_SEARCH=on), cognee graph (PROSPECT_ENGINE=cognee). Each falls back offline."
+    )
     st.sidebar.caption("No real payments: pay() writes mock receipts to out/receipts/.")
 
 
