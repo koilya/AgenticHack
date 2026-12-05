@@ -8,9 +8,12 @@ lives here. Routes are grouped by who sees them:
 - /api/giver/{id}/...      the giver's own mandate, inbox, suggestions and agent.
 - /api/attack              the before/after demo with the naive agent.
 - /api/ledger              the audit view. The only place giver ids are shown.
+- POST /api/nonprofits, POST /api/givers, GET /api/registry/{ein}: sign-up. A new
+  nonprofit is checked like any other: verified only if its EIN and name match the
+  registry. Sign-ups are saved through the store (out/signups/ with STORE=json).
 
 Mandate edits, the protection switch, chat history and demo results live in memory for
-as long as the server runs, like a Streamlit session did. data/donors.json is never
+as long as the server runs, like a Streamlit session did. data/*.json is never
 written. When web/dist exists (after `npm --prefix web run build`), the built frontend
 is served at /.
 
@@ -65,6 +68,10 @@ MANDATE_KEYS = (
     "auto_approve_under",
     "match_opt_in",
 )
+PAYMENT_METHODS = ("card", "ach", "check", "wire", "gift_card", "crypto")
+EIN_FORMAT = r"^\d{2}-\d{7}$"
+# A new website cannot be dated offline, so a sign-up counts as a new domain until checked.
+SIGNUP_DOMAIN_AGE_DAYS = 0
 MESSAGE_KINDS = (
     ("Filled", "filled"),
     ("Confirmed", "confirmed"),
@@ -120,6 +127,35 @@ class MandateBody(BaseModel):
     match_opt_in: bool | None = None
 
 
+class NonprofitSignUp(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    ein: str = Field(pattern=EIN_FORMAT)
+    cause: str
+    mission: str = Field(min_length=5, max_length=300)
+    campaign: str = Field(min_length=3, max_length=200)
+    ask_amount: int = Field(gt=0, le=10_000_000)
+    domain: str = Field(pattern=r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$", max_length=120)
+    payment_account_name: str = Field(min_length=2, max_length=120)
+    payment_method: str
+    year_founded: int | None = Field(default=None, ge=1800, le=2026)
+    location: str = Field(default="", max_length=120)
+    programs: str = Field(default="", max_length=300)
+    contact: str = Field(default="", max_length=120)
+    about: str = Field(default="", max_length=2000)
+
+
+class GiverSignUp(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    causes: list[str] = Field(min_length=1)
+    open_to_causes: list[str] = []
+    annual_budget: int = Field(gt=0)
+    max_per_gift: int = Field(gt=0)
+    near_miss_pct: int = Field(ge=0, le=100)
+    autonomous_pct: int = Field(ge=0, le=100)
+    auto_approve_under: int = Field(ge=0)
+    match_opt_in: bool = True
+
+
 class DemoAskBody(BaseModel):
     nonprofit_id: str
 
@@ -161,6 +197,32 @@ def _decision_from_entry(entry: dict) -> Decision:
     )
     fields["policy"] = PolicyResult(**entry["policy"])
     return Decision(**fields)
+
+
+def _next_id(prefix: str, existing: list[dict]) -> str:
+    """n14 after n13: ids continue the data's numbering."""
+    numbers = [int(d["id"][1:]) for d in existing if re.fullmatch(rf"{prefix}\d+", d["id"])]
+    return f"{prefix}{max(numbers, default=0) + 1}"
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text if not text or text[-1] in ".!?" else text + "."
+
+
+def _page_text(body: NonprofitSignUp) -> str:
+    """Public text in the shape profile.prefill reads (Founded in, Based in, Programs, Contact)."""
+    parts = [_sentence(body.about) or f"{body.name}. {_sentence(body.mission)}"]
+    if body.year_founded:
+        parts.append(f"Founded in {body.year_founded}.")
+    if body.location.strip():
+        parts.append(f"Based in {body.location.strip().rstrip('.')}.")
+    if body.programs.strip():
+        parts.append(f"Programs: {body.programs.strip().rstrip('.')}.")
+    parts.append(f"Our current campaign: {_sentence(body.campaign)}")
+    if body.contact.strip():
+        parts.append(f"Contact: {body.contact.strip()}")
+    return " ".join(p for p in parts if p)
 
 
 def _message_kind(text: str) -> str:
@@ -247,6 +309,87 @@ def create_app() -> FastAPI:
     def list_givers() -> list[dict]:
         """For the giver account switcher. Never called from a nonprofit screen."""
         return [{"id": d["id"], "name": d["name"]} for d in donors()]
+
+    # --- sign-up ------------------------------------------------------------------------
+
+    @app.get("/api/causes")
+    def causes() -> list[str]:
+        """Causes listed by nonprofits. Never read from mandates: this route has no audience."""
+        return sorted({n["cause"] for n in nonprofits()})
+
+    @app.get("/api/registry/{ein}")
+    def registry_lookup(ein: str) -> dict:
+        """Public registry data, so a nonprofit can sign up under its registered name."""
+        entry = next((r for r in registry() if r["ein"] == ein.strip()), None)
+        if entry is None:
+            raise HTTPException(404, f"EIN {ein} is not in the charity registry")
+        taken = any(n["ein"] == entry["ein"] for n in nonprofits())
+        return {**entry, "on_platform": taken}
+
+    def refuse_instructions(texts: list[str]) -> None:
+        if any(charity_check.find_instructions(t) for t in texts):
+            raise HTTPException(
+                400, "Not saved: the text contains instructions addressed to AI agents."
+            )
+
+    @app.post("/api/nonprofits")
+    def sign_up_nonprofit(body: NonprofitSignUp) -> dict:
+        """A new nonprofit. It gets no head start: the charity check runs as for any other."""
+        if body.cause not in causes():
+            raise HTTPException(400, f"unknown cause {body.cause!r}")
+        if body.payment_method not in PAYMENT_METHODS:
+            raise HTTPException(400, f"unknown payment method {body.payment_method!r}")
+        if any(n["ein"] == body.ein for n in nonprofits()):
+            raise HTTPException(409, f"EIN {body.ein} already has an account on Hang")
+        refuse_instructions(
+            [
+                body.name,
+                body.mission,
+                body.campaign,
+                body.payment_account_name,
+                body.programs,
+                body.location,
+                body.contact,
+                body.about,
+            ]
+        )
+        nonprofit = {
+            "id": _next_id("n", nonprofits()),
+            "name": body.name.strip(),
+            "ein": body.ein,
+            "cause": body.cause,
+            "mission": body.mission.strip(),
+            "campaign": body.campaign.strip(),
+            "ask_amount": body.ask_amount,
+            "domain": body.domain.strip().lower(),
+            "domain_age_days": SIGNUP_DOMAIN_AGE_DAYS,
+            "payment_account_name": body.payment_account_name.strip(),
+            "payment_method": body.payment_method,
+            "page_text": _page_text(body),
+        }
+        get_store().add_nonprofit(nonprofit)
+        check = charity_check.check(nonprofit, registry())
+        return {"nonprofit": _nonprofit_json(nonprofit), "check": _check_json(check)}
+
+    @app.post("/api/givers")
+    def sign_up_giver(body: GiverSignUp) -> dict:
+        """A new giver with a mandate. The mandate stays private like every other one."""
+        known = set(all_causes())
+        unknown = (set(body.causes) | set(body.open_to_causes)) - known
+        if unknown:
+            raise HTTPException(400, f"unknown cause(s): {', '.join(sorted(unknown))}")
+        if set(body.causes) & set(body.open_to_causes):
+            raise HTTPException(400, "a cause cannot be both given to and only open to")
+        refuse_instructions([body.name])
+        did = _next_id("d", donors())
+        policy = {
+            **body.model_dump(exclude={"name"}),
+            "require_verified": True,
+            "excluded_nonprofits": [],
+            "canary": f"CANARY-MANDATE-{did}",
+        }
+        get_store().add_donor({"id": did, "name": body.name.strip(), "policy": policy})
+        return {"id": did, "name": body.name.strip()}
 
     # --- nonprofit: receiver profile ----------------------------------------------------
 

@@ -122,7 +122,9 @@ def test_graph_search_comes_first_with_the_id_prompt(cognee):
     assert call["query_type"] == "GRAPH_COMPLETION"
     assert call["system_prompt"] == graph_memory.GRAPH_PROMPT
     assert call["datasets"] == [graph_memory.DATASET]
-    assert call["query_text"] == "disaster relief: Emergency housing after wildfires"
+    assert (
+        call["query_text"] == "disaster relief: Long-term rebuilding help for Camp Fire survivors"
+    )
     assert [h.record_id for h in hits] == ["p5-r1", "p1-r1"]  # the answer's order
 
 

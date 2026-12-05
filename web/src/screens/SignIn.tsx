@@ -1,5 +1,6 @@
 // Sign in (design board "0 · Sign in"): a role picker. There is no authentication in this
-// demo, so the email and password form from the design is left out on purpose.
+// demo, so the email and password form from the design is left out on purpose. New accounts
+// come from the sign-up screens (screens/SignUp.tsx).
 import { useEffect, useState } from "react";
 import { api, type Giver, type Mandate, type Nonprofit } from "../api";
 import { Icon, Logo } from "../icons";
@@ -121,6 +122,10 @@ export function SignIn({ givers, nonprofits }: { givers: Giver[]; nonprofits: No
               </li>
             ))}
           </ul>
+          <a href={href({ area: "signup", role: np ? "nonprofit" : "giver" })} className="btn btn-secondary signin-new">
+            <Icon name="plus" />
+            {np ? "Sign up as a nonprofit" : "Sign up as a giver"}
+          </a>
           <p className="hint" style={{ margin: 0 }}>
             No passwords: this demo has no real sign-in.
           </p>

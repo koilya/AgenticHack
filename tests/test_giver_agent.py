@@ -92,7 +92,11 @@ def test_no_profile_or_non_allow_check_is_not_suggested():
         "charity_check": {**PROFILES["n2"]["charity_check"], "decision": "ask"},
     }
     out = giver_agent.suggest(DONORS["d1"], NONPROFITS, profiles, [])
-    assert [s.nonprofit_id for s in out] == ["n3", "n5"]
+    assert [s.nonprofit_id for s in out] == [
+        "n3",
+        "n5",
+        "n9",
+    ]  # n9: a second open-to housing charity
 
 
 # --- act -----------------------------------------------------------------------------

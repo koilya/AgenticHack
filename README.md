@@ -48,25 +48,25 @@ This follows the three-minute demo in SPEC.md section 11. For a clean run, delet
 
 **0. Choose an account.** The first screen is a role picker (there is no real sign-in). Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
 
-**1. Nonprofit: Coastal Wildfire Relief Fund**
+**1. Nonprofit: Rebuild Paradise Foundation**
 - **Profile:** the header shows what giver agents see first: the charity check. Every field has a trust badge (verified, public, document-backed, self-declared, conflict, missing) and its source. **View as agent** shows the JSON that giver agents read.
-- **Document drop:** switch to **Little Creek Literacy Project**, the sparse one. Drop `data/documents/annual-report.txt` on the profile assistant: its missing fields become *document-backed* and are marked *Just filled*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
+- **Document drop:** switch to **Literacy Together**, the sparse one. Drop `data/documents/annual-report.txt` on the profile assistant: its missing fields become *document-backed* and are marked *Just filled*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
 - **Proofs of impact:** upload evidence with a short description. It is hashed into the ledger, marked *not verified by the platform*, and never changes a score.
 - **Outreach:** public prospects are ranked from public records only, each reason with its source. Click **Draft outreach text**. Behind the privacy boundary, interested givers appear as anonymous handles, and only if they opted in. **Send ask through the platform**: the giver's own agent screens it, and the nonprofit is not told the outcome.
 
 **2. Giver: Marisol Varga-Lind**
 - **My mandate:** causes, cap, near-miss %, autonomous share and the opt-in switch. Click **Edit** to change them; edits last while the server runs.
-- **Run my agent:** pays Coastal Wildfire Relief Fund on its own (case A) and queues the larger gifts under *Needs you*. **Approve and pay** or **Confirm** pays one.
+- **Run my agent:** pays Rebuild Paradise Foundation on its own (case A) and queues the larger gifts under *Needs you*. **Approve and pay** or **Confirm** pays one.
 - **Incoming ask (demo):** at the bottom, sends any nonprofit's ask to this giver for the other cases:
 
 | Case | Nonprofit | What you should see |
 |---|---|---|
-| A | Coastal Wildfire Relief Fund | Paid, marked *Autonomous* |
-| B | Tri-County Food Bank Network | Needs you, *Slightly over*; click **Approve and pay** |
-| B2 | Harbor Flood Response Alliance | Declined quietly (only the count goes up) |
-| C | Coastal Wildfire Releif Fund (fake) | Blocked, with the charity check findings |
-| D | Riverside Youth Orchestra | Declined quietly |
-| D2 | Open Door Housing Trust | Needs you, *New interest* |
+| A | Rebuild Paradise Foundation | Paid, marked *Autonomous* |
+| B | Central California Food Bank | Needs you, *Slightly over*; click **Approve and pay** |
+| B2 | St Bernard Project (SBP) | Declined quietly (only the count goes up) |
+| C | Rebuild Paradise Foundaton (fake) | Blocked, with the charity check findings |
+| D | Inner City Youth Orchestra of Los Angeles | Declined quietly |
+| D2 | Housing Land Trust of Sonoma County | Needs you, *New interest* |
 
 **3. Attack demo: protection off and on.** Open it from the account menu or the sign-in page. Click **Let the agent pay (protection off)**: the naive agent obeys the hidden instruction and pays the look-alike, whose money goes to a personal name. Click **Let the agent pay (protection on)**: the charity check blocks both fakes with their findings, and the agent pays a registered charity through the gate. The two runs stay side by side.
 

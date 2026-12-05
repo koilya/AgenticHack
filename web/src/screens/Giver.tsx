@@ -740,7 +740,7 @@ function MandateCard({
   );
 }
 
-function CauseField({
+export function CauseField({
   label,
   value,
   taken,
@@ -790,7 +790,7 @@ function CauseField({
   );
 }
 
-function NumberField({
+export function NumberField({
   label,
   value,
   onChange,
@@ -799,6 +799,8 @@ function NumberField({
   max,
   hint,
   narrow,
+  step,
+  blankZero,
 }: {
   label: string;
   value: number;
@@ -808,6 +810,8 @@ function NumberField({
   max?: number;
   hint?: string;
   narrow?: boolean;
+  step?: number;
+  blankZero?: boolean;
 }) {
   const fieldId = `f-${label.replace(/\W+/g, "-").toLowerCase()}`;
   return (
@@ -820,8 +824,8 @@ function NumberField({
           type="number"
           min={0}
           max={max}
-          step={suffix === "%" ? 1 : 500}
-          value={value}
+          step={step ?? (suffix === "%" ? 1 : 500)}
+          value={blankZero && value === 0 ? "" : value}
           onFocus={(e) => e.target.select()}
           onChange={(e) => onChange(Math.max(0, Math.min(max ?? Infinity, Number(e.target.value) || 0)))}
         />

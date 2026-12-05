@@ -215,6 +215,32 @@ export interface LedgerView {
   entries: LedgerEntry[];
 }
 
+export interface RegistryEntry {
+  ein: string;
+  legal_name: string;
+  status: string;
+  on_platform: boolean;
+}
+
+export interface NonprofitSignUp {
+  name: string;
+  ein: string;
+  cause: string;
+  mission: string;
+  campaign: string;
+  ask_amount: number;
+  domain: string;
+  payment_account_name: string;
+  payment_method: string;
+  year_founded: number | null;
+  location: string;
+  programs: string;
+  contact: string;
+  about: string;
+}
+
+export type GiverSignUp = Mandate & { name: string };
+
 export interface VerifyResult {
   ok: boolean;
   count: number;
@@ -241,7 +267,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     let detail = response.statusText;
     try {
       const data = await response.json();
-      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      if (typeof data.detail === "string") detail = data.detail;
+      else if (Array.isArray(data.detail))
+        // FastAPI validation errors: "ein: String should match pattern ..."
+        detail = data.detail
+          .map((e: { loc?: unknown[]; msg?: string }) => `${String(e.loc?.at(-1) ?? "field").replace(/_/g, " ")}: ${e.msg}`)
+          .join("; ");
+      else detail = JSON.stringify(data.detail);
     } catch {
       // not JSON: keep the status text
     }
@@ -259,6 +291,12 @@ export const api = {
   setProtection: (on: boolean) => put<{ protection: boolean }>("/protection", { on }),
   nonprofits: () => get<Nonprofit[]>("/nonprofits"),
   givers: () => get<Giver[]>("/givers"),
+
+  causes: () => get<string[]>("/causes"),
+  registry: (ein: string) => get<RegistryEntry>(`/registry/${encodeURIComponent(ein)}`),
+  signUpNonprofit: (body: NonprofitSignUp) =>
+    post<{ nonprofit: Nonprofit; check: Check }>("/nonprofits", body),
+  signUpGiver: (body: GiverSignUp) => post<Giver>("/givers", body),
 
   giver: (id: string) => get<GiverView>(`/giver/${id}`),
   editMandate: (id: string, changes: Partial<Mandate>) =>

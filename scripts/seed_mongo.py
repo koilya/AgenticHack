@@ -1,4 +1,6 @@
-"""Stage S2: reload reference collections from data/*.json; --reset also clears ledger, receipts, profiles.
+"""Stage S2: reload reference collections from data/*.json; --reset also clears runtime data.
+
+Runtime data is the ledger, receipts, profiles and sign-ups; reseeding alone keeps it.
 
 Run with: uv sync --extra mongo && uv run --env-file .env python scripts/seed_mongo.py [--reset]
 """
@@ -19,7 +21,7 @@ def seed(mongo: MongoStore, reset: bool = False) -> dict[str, int]:
     source = JsonStore()
     counts = {}
     for name in REFERENCE:
-        docs = getattr(source, f"load_{name}")()
+        docs = source.load_data_file(name)
         mongo.db[name].delete_many({})
         mongo.db[name].insert_many(docs)
         counts[name] = len(docs)
@@ -33,7 +35,7 @@ def seed(mongo: MongoStore, reset: bool = False) -> dict[str, int]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--reset", action="store_true", help="also clear ledger, receipts, profiles"
+        "--reset", action="store_true", help="also clear ledger, receipts, profiles and sign-ups"
     )
     args = parser.parse_args(argv)
     uri = os.environ.get("MONGODB_URI", "").strip()

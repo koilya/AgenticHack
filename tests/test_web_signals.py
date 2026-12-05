@@ -18,7 +18,7 @@ NONPROFITS = {n["id"]: n for n in json.loads((DATA / "nonprofits.json").read_tex
 DONORS = json.loads((DATA / "donors.json").read_text())
 PROSPECTS = json.loads((DATA / "prospects.json").read_text())
 REGISTRY = json.loads((DATA / "registry.json").read_text())
-NAME = "Coastal Wildfire Relief Fund"
+NAME = "Rebuild Paradise Foundation"
 
 
 def result(title="", snippet=None, url="https://news.example/a", description=None):
@@ -141,7 +141,7 @@ def test_a_hit_adds_web_warnings_and_yields_ask_not_block():
 
 
 def test_web_warnings_never_turn_a_block_into_anything_else():
-    FakeYou.web = [result("Coastal Wildfire Releif Fund scam", url="https://x/1")]
+    FakeYou.web = [result("Rebuild Paradise Foundaton scam", url="https://x/1")]
     assert charity_check.check(NONPROFITS["n7"], REGISTRY).decision == "block"
 
 

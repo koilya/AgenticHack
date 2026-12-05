@@ -2,10 +2,15 @@
 
 Every other module reads and writes through `get_store()`:
 - `JsonStore` (default, `STORE=json`): `data/*.json` for reference data, and under the
-  ledger's folder (`out/` by default) `ledger.jsonl`, `receipts/` and `profiles/`.
+  ledger's folder (`out/` by default) `ledger.jsonl`, `receipts/`, `profiles/` and
+  `signups/` (nonprofits and givers who signed up in the web UI).
 - `MongoStore` (`STORE=mongo`, `MONGODB_URI`): database `hang`. Ledger documents carry an
   integer `seq` with a unique index; `read_ledger()` sorts by it and strips it, so the hash
-  chain is computed exactly as with JSON.
+  chain is computed exactly as with JSON. Sign-ups go to `signup_nonprofits` and
+  `signup_donors`, so reseeding the reference collections keeps them.
+
+Sign-ups are appended after the reference data by `load_nonprofits()` and `load_donors()`,
+so every module sees them. `data/*.json` is never written.
 
 If `STORE=mongo` but pymongo is missing or the server cannot be reached within 3 seconds,
 `get_store()` logs one warning and returns a `JsonStore`.
@@ -27,7 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 DB_NAME = "hang"
 REFERENCE = ("donors", "prospects", "nonprofits", "registry")
-RUNTIME = ("ledger", "receipts", "profiles")
+SIGNUPS = {"nonprofits": "signup_nonprofits", "donors": "signup_donors"}
+RUNTIME = ("ledger", "receipts", "profiles", *SIGNUPS.values())
 SERVER_TIMEOUT_MS = 3000
 
 
@@ -79,6 +85,14 @@ class Store:
     def load_profile(self, nonprofit_id: str) -> Profile | None:
         raise NotImplementedError
 
+    def add_nonprofit(self, nonprofit: dict) -> None:
+        """A nonprofit that signed up. Returned by load_nonprofits() from then on."""
+        raise NotImplementedError
+
+    def add_donor(self, donor: dict) -> None:
+        """A giver who signed up. Returned by load_donors() from then on."""
+        raise NotImplementedError
+
 
 class JsonStore(Store):
     name = "json"
@@ -115,20 +129,40 @@ class JsonStore(Store):
     def profiles_dir(self) -> Path:
         return self.ledger_path.parent / "profiles"
 
-    def _load(self, name: str) -> list[dict]:
+    @property
+    def signups_dir(self) -> Path:
+        return self.ledger_path.parent / "signups"
+
+    def load_data_file(self, name: str) -> list[dict]:
+        """One reference file from data/, without sign-ups (what seed_mongo copies)."""
         return json.loads((self.data_dir / f"{name}.json").read_text(encoding="utf-8"))
 
+    def _signups(self, name: str) -> list[dict]:
+        path = self.signups_dir / f"{name}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+    def _add_signup(self, name: str, doc: dict) -> None:
+        self.signups_dir.mkdir(parents=True, exist_ok=True)
+        path = self.signups_dir / f"{name}.json"
+        path.write_text(json.dumps([*self._signups(name), doc], indent=2), encoding="utf-8")
+
     def load_donors(self) -> list[dict]:
-        return self._load("donors")
+        return self.load_data_file("donors") + self._signups("donors")
 
     def load_prospects(self) -> list[dict]:
-        return self._load("prospects")
+        return self.load_data_file("prospects")
 
     def load_nonprofits(self) -> list[dict]:
-        return self._load("nonprofits")
+        return self.load_data_file("nonprofits") + self._signups("nonprofits")
 
     def load_registry(self) -> list[dict]:
-        return self._load("registry")
+        return self.load_data_file("registry")
+
+    def add_nonprofit(self, nonprofit: dict) -> None:
+        self._add_signup("nonprofits", nonprofit)
+
+    def add_donor(self, donor: dict) -> None:
+        self._add_signup("donors", donor)
 
     def append_ledger(self, entry: dict) -> None:
         from giving.ledger import canonical_json
@@ -197,16 +231,22 @@ class MongoStore(Store):
         return [_strip(d) for d in self.db[name].find({}).sort("_id", 1)]
 
     def load_donors(self) -> list[dict]:
-        return self._load("donors")
+        return self._load("donors") + self._load(SIGNUPS["donors"])
 
     def load_prospects(self) -> list[dict]:
         return self._load("prospects")
 
     def load_nonprofits(self) -> list[dict]:
-        return self._load("nonprofits")
+        return self._load("nonprofits") + self._load(SIGNUPS["nonprofits"])
 
     def load_registry(self) -> list[dict]:
         return self._load("registry")
+
+    def add_nonprofit(self, nonprofit: dict) -> None:
+        self.db[SIGNUPS["nonprofits"]].insert_one(dict(nonprofit))
+
+    def add_donor(self, donor: dict) -> None:
+        self.db[SIGNUPS["donors"]].insert_one(dict(donor))
 
     def append_ledger(self, entry: dict) -> None:
         for _ in range(5):

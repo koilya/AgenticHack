@@ -108,7 +108,13 @@ def check(nonprofit: dict, registry: list[dict]) -> CheckResult:
 
     age = nonprofit["domain_age_days"]
     if age < NEW_DOMAIN_DAYS:
-        findings.append(_finding("NEW_DOMAIN", f"domain {nonprofit['domain']} is {age} days old"))
+        # 0 is what a web sign-up gets: the platform has not dated the domain yet.
+        detail = (
+            f"domain {nonprofit['domain']} has not been dated yet, so it counts as new"
+            if age == 0
+            else f"domain {nonprofit['domain']} is {age} days old"
+        )
+        findings.append(_finding("NEW_DOMAIN", detail))
 
     legal_name = entry["legal_name"] if entry else name
     payee = nonprofit["payment_account_name"]

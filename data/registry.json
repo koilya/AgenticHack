@@ -1,8 +1,16 @@
 [
-  {"ein": "00-0000001", "legal_name": "Coastal Wildfire Relief Fund", "status": "active"},
-  {"ein": "00-0000002", "legal_name": "Tri-County Food Bank Network", "status": "active"},
-  {"ein": "00-0000003", "legal_name": "Harbor Flood Response Alliance", "status": "active"},
-  {"ein": "00-0000004", "legal_name": "Riverside Youth Orchestra", "status": "active"},
-  {"ein": "00-0000005", "legal_name": "Open Door Housing Trust", "status": "active"},
-  {"ein": "00-0000006", "legal_name": "Little Creek Literacy Project", "status": "active"}
+  {"ein": "83-4200562", "legal_name": "Rebuild Paradise Foundation", "status": "active"},
+  {"ein": "77-0320851", "legal_name": "Central California Food Bank", "status": "active"},
+  {"ein": "26-2189665", "legal_name": "St Bernard Project", "status": "active"},
+  {"ein": "45-3622466", "legal_name": "Inner City Youth Orchestra of Los Angeles", "status": "active"},
+  {"ein": "33-0995500", "legal_name": "Housing Land Trust of Sonoma County", "status": "active"},
+  {"ein": "58-1696409", "legal_name": "Literacy Together", "status": "active"},
+  {"ein": "94-2837785", "legal_name": "Burbank Housing Development Corporation", "status": "active"},
+  {"ein": "94-1156270", "legal_name": "Community Music Center", "status": "active"},
+  {"ein": "94-3338239", "legal_name": "The Museum of the African Diaspora", "status": "active"},
+  {"ein": "94-2297147", "legal_name": "Shanti Project", "status": "active"},
+  {"ein": "77-0263702", "legal_name": "Exceptional Parents Unlimited", "status": "active"},
+  {"ein": "95-1831116", "legal_name": "Direct Relief", "status": "active"},
+  {"ein": "68-0121855", "legal_name": "Redwood Empire Food Bank", "status": "active"},
+  {"ein": "04-3694151", "legal_name": "826 Valencia", "status": "active"}
 ]

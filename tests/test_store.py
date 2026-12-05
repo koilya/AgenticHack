@@ -171,7 +171,7 @@ def test_ledger_order_and_chain_survive_a_round_trip(any_store):
 def test_no_internal_keys_leak(any_store):
     ledger.append({"type": "proof", "n": 1})
     any_store.save_receipt({"receipt_id": "r1", "amount": 5})
-    any_store.save_profile(Profile("n1", {"ein": ProfileField("00-0000001", "verified", "x")}))
+    any_store.save_profile(Profile("n1", {"ein": ProfileField("83-4200562", "verified", "x")}))
     loaded = [
         *any_store.read_ledger(),
         *any_store.list_receipts(),
@@ -190,7 +190,7 @@ def test_receipts_round_trip(any_store):
 
 def test_profiles_round_trip_and_replace(any_store):
     assert any_store.load_profile("n1") is None
-    p = Profile("n1", {"ein": ProfileField("00-0000001", "verified", "registry")})
+    p = Profile("n1", {"ein": ProfileField("83-4200562", "verified", "registry")})
     any_store.save_profile(p)
     p.documents.append({"filename": "a.txt", "sha256": "ab"})
     any_store.save_profile(p)
@@ -209,6 +209,25 @@ def test_payment_goes_through_the_store(any_store):
     assert [r["receipt_id"] for r in any_store.list_receipts()] == [receipt["receipt_id"]]
     assert [e["type"] for e in any_store.read_ledger()] == ["decision", "payment"]
     assert ledger.verify_chain()
+
+
+def test_signups_are_listed_after_the_reference_data(any_store):
+    nonprofit = {**json_file("nonprofits")[0], "id": "n99", "ein": "95-1831116"}
+    donor = {**json_file("donors")[0], "id": "d99", "name": "Signed-up Giver"}
+    any_store.add_nonprofit(nonprofit)
+    any_store.add_donor(donor)
+    assert any_store.load_nonprofits() == [*json_file("nonprofits"), nonprofit]
+    assert any_store.load_donors() == [*json_file("donors"), donor]
+    for doc in [*any_store.load_nonprofits(), *any_store.load_donors()]:
+        assert "_id" not in doc
+    assert any_store.load_registry() == json_file("registry")
+
+
+def test_json_signups_never_touch_the_data_files(sandbox):
+    before = {f.name: f.read_bytes() for f in DATA.glob("*.json")}
+    JsonStore().add_donor({"id": "d99", "name": "Signed-up Giver", "policy": {}})
+    assert {f.name: f.read_bytes() for f in DATA.glob("*.json")} == before
+    assert (sandbox / "signups" / "donors.json").exists()
 
 
 # --- MongoStore specifics (fake client) ------------------------------------------------------
@@ -231,6 +250,16 @@ def test_seed_leaves_runtime_collections_unless_reset():
     assert mongo.load_registry() == json_file("registry")  # reloaded, not doubled
     seed_mongo.seed(mongo, reset=True)
     assert mongo.read_ledger() == []
+
+
+def test_seed_keeps_signups_unless_reset():
+    mongo = fake_mongo()
+    mongo.add_donor({"id": "d99", "name": "Signed-up Giver", "policy": {}})
+    seed_mongo.seed(mongo)
+    assert [d["id"] for d in mongo.load_donors()][-1] == "d99"
+    assert mongo.db["donors"].count_documents({}) == len(json_file("donors"))  # not copied in
+    seed_mongo.seed(mongo, reset=True)
+    assert mongo.load_donors() == json_file("donors")
 
 
 # --- get_store and the fallback ---------------------------------------------------------------

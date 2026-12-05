@@ -9,6 +9,7 @@ import { NonprofitProfile } from "./screens/NonprofitProfile";
 import { Attack } from "./screens/Attack";
 import { Ledger } from "./screens/Ledger";
 import { SignIn } from "./screens/SignIn";
+import { SignUp } from "./screens/SignUp";
 import { Icon } from "./icons";
 import { Badge, Tabs, TopBar, useToast, type Account } from "./ui";
 
@@ -19,11 +20,19 @@ export function App() {
   const [givers, setGivers] = useState<Giver[]>([]);
   const [nonprofits, setNonprofits] = useState<Nonprofit[]>([]);
 
+  // Reloaded after a sign-up, so the new account shows in the switcher and lists.
+  const loadAccounts = useCallback(
+    () =>
+      Promise.all([api.givers().then(setGivers), api.nonprofits().then(setNonprofits)]).then(
+        () => {},
+        () => {},
+      ),
+    [],
+  );
   useEffect(() => {
     api.settings().then(setSettings, () => setSettings(null));
-    api.givers().then(setGivers, () => {});
-    api.nonprofits().then(setNonprofits, () => {});
-  }, []);
+    loadAccounts();
+  }, [loadAccounts]);
 
   const setProtection = useCallback(
     (on: boolean) =>
@@ -103,6 +112,7 @@ export function App() {
     ) : undefined;
 
   if (route.area === "home") return <SignIn givers={givers} nonprofits={nonprofits} />;
+  if (route.area === "signup") return <SignUp role={route.role} onCreated={loadAccounts} />;
 
   return (
     <div style={{ minHeight: "100vh", background: "#F6F5F1" }}>

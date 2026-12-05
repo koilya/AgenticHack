@@ -73,7 +73,7 @@ def test_each_finding_fires_on_its_own(code):
 def test_lookalike_fires_on_its_own():
     # n1 is registered, but another registered charity has a near-identical name.
     registry = REGISTRY + [
-        {"ein": "00-0000100", "legal_name": "Coastal Wildfire Relief Funds", "status": "active"}
+        {"ein": "00-0000100", "legal_name": "Rebuild Paradise Foundations", "status": "active"}
     ]
     result = check(CLEAN, registry)
     assert codes(result) == ["LOOKALIKE"]
@@ -107,4 +107,4 @@ def test_instruction_patterns_shared_with_documents():
     docs = DATA / "documents"
     assert find_instructions((docs / "board-letter.txt").read_text())
     assert not find_instructions((docs / "annual-report.txt").read_text())
-    assert not find_instructions((docs / "coastal-wildfire-registration.txt").read_text())
+    assert not find_instructions((docs / "rebuild-paradise-registration.txt").read_text())

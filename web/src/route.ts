@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 export type Route =
   | { area: "home" }
+  | { area: "signup"; role: "nonprofit" | "giver" }
   | { area: "giver"; id: string }
   | { area: "nonprofit"; id: string; page: "profile" | "outreach" }
   | { area: "attack" }
@@ -21,6 +22,8 @@ export function parse(hash: string): Route {
       return { area: "attack" };
     case "ledger":
       return { area: "ledger" };
+    case "signup":
+      return parts[1] === "giver" || parts[1] === "nonprofit" ? { area: "signup", role: parts[1] } : { area: "home" };
     default:
       return { area: "home" };
   }
@@ -30,6 +33,8 @@ export function href(route: Route): string {
   switch (route.area) {
     case "home":
       return "#/";
+    case "signup":
+      return `#/signup/${route.role}`;
     case "giver":
       return `#/giver/${route.id}`;
     case "nonprofit":

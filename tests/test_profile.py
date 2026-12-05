@@ -32,8 +32,8 @@ def test_prefill_has_every_field():
 def test_prefill_marks_registry_matches_verified():
     p = prefill("n1")
     for name, value in [
-        ("legal_name", "Coastal Wildfire Relief Fund"),
-        ("ein", "00-0000001"),
+        ("legal_name", "Rebuild Paradise Foundation"),
+        ("ein", "83-4200562"),
         ("registration_status", "active"),
     ]:
         assert (p.fields[name].value, p.fields[name].status) == (value, "verified")
@@ -44,13 +44,13 @@ def test_prefill_reads_public_data():
     p = prefill("n1")
     expected = {
         "cause": "disaster_relief",
-        "mission": "Emergency housing after wildfires",
-        "website": "coastalwildfirerelief.example",
-        "payment_account_name": "Coastal Wildfire Relief Fund",
-        "programs": "emergency shelter, temporary rental support, rebuild grants",
-        "location": "Ventura, California",
-        "year_founded": "2011",
-        "contact": "hello@coastalwildfirerelief.example",
+        "mission": "Long-term rebuilding help for Camp Fire survivors",
+        "website": "rebuildparadise.org",
+        "payment_account_name": "Rebuild Paradise Foundation",
+        "programs": "septic system rebuild grants, Missing Middle pre-construction grants, defensible space gravel grants",
+        "location": "Paradise, California",
+        "year_founded": "2019",
+        "contact": "rebuildparadise.org",
     }
     for name, value in expected.items():
         assert (p.fields[name].value, p.fields[name].status) == (value, "public"), name
@@ -67,14 +67,14 @@ def test_fake_is_never_verified():
     p = prefill("n7")  # look-alike: EIN not in the registry
     assert "verified" not in statuses(p).values()
     assert (p.fields["legal_name"].value, p.fields["legal_name"].status) == (
-        "Coastal Wildfire Releif Fund",
+        "Rebuild Paradise Foundaton",
         "public",
     )
     assert p.fields["registration_status"].status == "missing"
 
 
 def test_name_mismatch_with_registry_is_not_verified():
-    nonprofit = {**NONPROFITS["n1"], "name": "Coastal Wildfire Relief Fnd"}
+    nonprofit = {**NONPROFITS["n1"], "name": "Rebuild Paradise Fdn"}
     p = profile.prefill(nonprofit, REGISTRY)
     assert p.fields["legal_name"].status == "public"
     assert p.fields["ein"].status == "verified"
@@ -118,7 +118,7 @@ def test_to_agent_json_shape():
 
     assert out["nonprofit_id"] == "n1"
     assert out["fields"]["ein"] == {
-        "value": "00-0000001",
+        "value": "83-4200562",
         "status": "verified",
         "source": "charity registry",
     }
@@ -155,10 +155,10 @@ def drop(p: Profile, filename: str):
 def test_case_h_document_fills_missing_fields(sandbox):
     p, messages = drop(prefill("n6"), "annual-report.txt")
     expected = {
-        "programs": "after-school reading club, summer reading kits, family book nights",
+        "programs": "Adult Literacy, English for Speakers of Other Languages, Youth Literacy",
         "location": "Asheville, North Carolina",
-        "year_founded": "2019",
-        "contact": "team@littlecreekliteracy.example",
+        "year_founded": "1986",
+        "contact": "lit-together.org",
     }
     for name, value in expected.items():
         field = p.fields[name]
@@ -169,12 +169,12 @@ def test_case_h_document_fills_missing_fields(sandbox):
 
 
 def test_document_agreeing_with_public_fields_backs_them(sandbox):
-    p, messages = drop(prefill("n1"), "coastal-wildfire-registration.txt")
+    p, messages = drop(prefill("n1"), "rebuild-paradise-registration.txt")
     for name in ("year_founded", "location", "website", "payment_account_name"):
         assert p.fields[name].status == "document_backed", name
     for name in ("legal_name", "ein", "registration_status"):
         assert p.fields[name].status == "verified", name
-    assert "Confirmed year founded from coastal-wildfire-registration.txt." in messages
+    assert "Confirmed year founded from rebuild-paradise-registration.txt." in messages
     assert not any("Conflict" in m for m in messages)
 
 
@@ -185,9 +185,9 @@ def test_document_never_marks_anything_verified(sandbox):
 
 
 def test_document_cannot_change_a_verified_field(sandbox):
-    doc = "Legal name: Coastal Wildfire Relief Foundation\nEIN: 99-9999999\n"
+    doc = "Legal name: Rebuild Paradise Fund\nEIN: 99-9999999\n"
     p, messages = profile.apply_document(prefill("n1"), doc, "forged.txt")
-    for name, kept in (("legal_name", "Coastal Wildfire Relief Fund"), ("ein", "00-0000001")):
+    for name, kept in (("legal_name", "Rebuild Paradise Foundation"), ("ein", "83-4200562")):
         assert (p.fields[name].value, p.fields[name].status) == (kept, "conflict")
     assert any("Conflict on ein" in m and "the registry" in m for m in messages)
 
@@ -195,7 +195,7 @@ def test_document_cannot_change_a_verified_field(sandbox):
 def test_disagreeing_with_a_public_field_is_a_conflict_too(sandbox):
     p, _ = profile.apply_document(prefill("n1"), "Year founded: 1999\n", "old.txt")
     assert (p.fields["year_founded"].value, p.fields["year_founded"].status) == (
-        "2011",
+        "2019",
         "conflict",
     )
 
@@ -214,12 +214,12 @@ def test_poisoned_document_is_rejected_and_logged(sandbox):
 
 def test_every_accepted_document_adds_a_ledger_entry_with_its_hash(sandbox):
     p = prefill("n6")
-    for filename in ("annual-report.txt", "coastal-wildfire-registration.txt"):
+    for filename in ("annual-report.txt", "rebuild-paradise-registration.txt"):
         p, _ = drop(p, filename)
     entries = sandbox.entries()
     assert [(e["type"], e["filename"], e["accepted"]) for e in entries] == [
         ("document", "annual-report.txt", True),
-        ("document", "coastal-wildfire-registration.txt", True),
+        ("document", "rebuild-paradise-registration.txt", True),
     ]
     for entry, doc in zip(entries, p.documents, strict=True):
         text = (DOCS / entry["filename"]).read_text()
