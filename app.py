@@ -1,7 +1,8 @@
 """Streamlit UI: Nonprofit, Giver and Ledger tabs (SPEC.md section 7). Built in stage 3.
 
-Panels for modules that do not exist yet are left out. Until N2/N4 land, asks reach a giver's inbox through
-the "Incoming ask (demo)" panel on the Giver tab. The inbox is rebuilt from the ledger
+Panels for modules that do not exist yet are left out. Besides asks routed by the
+matchmaker and the giver's own agent, the "Incoming ask (demo)" panel on the Giver tab
+sends any nonprofit's ask, for demo cases the platform would never route (D, D2). The inbox is rebuilt from the ledger
 on every run, so it survives a page reload.
 
 Run with: uv run --env-file .env streamlit run app.py
@@ -17,7 +18,17 @@ from pathlib import Path
 import streamlit as st
 
 from giving import ask as ask_drafter
-from giving import charity_check, gate, ledger, matchmaker, naive_agent, pay, profile, prospect
+from giving import (
+    charity_check,
+    gate,
+    giver_agent,
+    ledger,
+    matchmaker,
+    naive_agent,
+    pay,
+    profile,
+    prospect,
+)
 from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -297,11 +308,11 @@ def pot_panel(donor_id: str, policy: dict) -> None:
 
 
 def demo_ask_panel(donor: dict, nonprofits: list[dict], registry: list[dict]) -> None:
-    """Stage 3 stand-in for matchmaker.route_ask and giver_agent.act (N2/N4)."""
+    """Demo control: send any nonprofit's ask, including ones no match would route."""
     by_id = {n["id"]: n for n in nonprofits}
     with st.container(border=True):
         st.markdown("**Incoming ask (demo)**")
-        st.caption("Sends a nonprofit's ask to this giver through the gate. Replaced by N2/N4.")
+        st.caption("Sends any nonprofit's ask to this giver through the gate, for the demo cases.")
         nid = st.selectbox(
             "From nonprofit",
             list(by_id),
@@ -408,14 +419,7 @@ def inbox_item(item: dict, by_id: dict, donor: dict, group: str) -> None:
         if group == "needs_you" and st.button(
             "Approve and pay", key=f"approve-{decision.ask_id}", type="primary"
         ):
-            try:
-                approved = gate.approve(decision, approver=f"giver {donor['id']} on screen")
-                pay.pay(approved, nonprofit)
-                flash(
-                    "success", f"Approved and paid {money(decision.amount)} to {nonprofit['name']}."
-                )
-            except (RuntimeError, PermissionError, ValueError) as exc:
-                flash("error", f"Could not approve: {exc}")
+            approve_and_pay(decision, donor, nonprofit)
             st.rerun()
 
 
@@ -469,6 +473,79 @@ def naive_agent_panel(donor: dict, nonprofits: list[dict]) -> None:
                 st.info("Nothing passed the gate.")
 
 
+def approve_and_pay(decision: Decision, donor: dict, nonprofit: dict) -> None:
+    try:
+        approved = gate.approve(decision, approver=f"giver {donor['id']} on screen")
+        pay.pay(approved, nonprofit)
+        flash("success", f"Approved and paid {money(decision.amount)} to {nonprofit['name']}.")
+    except (RuntimeError, PermissionError, ValueError) as exc:
+        flash("error", f"Could not approve: {exc}")
+
+
+def agent_profiles(nonprofits: list[dict], registry: list[dict]) -> dict[str, dict]:
+    """What giver agents read: each nonprofit's receiver profile with its charity check."""
+    return {
+        n["id"]: profile.to_agent_json(get_profile(n, registry), charity_check.check(n, registry))
+        for n in nonprofits
+    }
+
+
+def suggestions_panel(
+    donor: dict, nonprofits: list[dict], registry: list[dict], pending: dict[str, Decision]
+) -> None:
+    st.header("Suggestions")
+    by_id = {n["id"]: n for n in nonprofits}
+    try:
+        suggestions = giver_agent.suggest(
+            donor, nonprofits, agent_profiles(nonprofits, registry), ledger.entries()
+        )
+    except RuntimeError as exc:
+        st.error(str(exc))
+        return
+
+    if st.button("Run my agent", key="run-agent", type="primary"):
+        paid, queued = [], 0
+        try:
+            for suggestion in suggestions:
+                if suggestion.nonprofit_id in pending:
+                    continue  # already waiting for you
+                decision = giver_agent.act(donor, suggestion)
+                if decision.outcome == "allow":
+                    paid.append(by_id[suggestion.nonprofit_id]["name"])
+                elif decision.outcome == "hold":
+                    queued += 1
+            names = ", ".join(paid) or "nothing"
+            flash("success", f"Your agent paid {names} on its own and queued {queued} for you.")
+        except (RuntimeError, PermissionError) as exc:
+            flash("error", f"Your agent stopped: {exc}")
+        st.rerun()
+
+    if not suggestions:
+        st.caption("No new nonprofits fit your mandate right now.")
+    for suggestion in suggestions:
+        nonprofit = by_id[suggestion.nonprofit_id]
+        with st.container(border=True):
+            waiting = suggestion.nonprofit_id in pending
+            badge = " :orange-badge[waiting in your inbox]" if waiting else ""
+            st.markdown(f"**{nonprofit['name']}** · {money(suggestion.amount)}{badge}")
+            st.caption(suggestion.why)
+            if st.button("Confirm", key=f"confirm-{suggestion.nonprofit_id}"):
+                decision = pending.get(suggestion.nonprofit_id)
+                try:
+                    if decision is None:
+                        decision = giver_agent.act(donor, suggestion)
+                except (RuntimeError, PermissionError) as exc:
+                    flash("error", f"Could not confirm: {exc}")
+                    st.rerun()
+                if decision.outcome == "hold":
+                    approve_and_pay(decision, donor, nonprofit)
+                elif decision.outcome == "allow":
+                    flash("success", f"Paid {money(decision.amount)} to {nonprofit['name']}.")
+                else:
+                    flash("error", f"The gate blocked {nonprofit['name']}.")
+                st.rerun()
+
+
 def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) -> None:
     by_id = {d["id"]: d for d in donors}
     did = st.selectbox("Giver", list(by_id), format_func=lambda i: by_id[i]["name"], key="giver")
@@ -500,6 +577,11 @@ def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) 
         for item in inbox[group]:
             inbox_item(item, nonprofits_by_id, donor, group)
     st.caption(f"Quiet declines: {inbox['declined']} (outside your mandate, not shown)")
+
+    pending = {}
+    for item in reversed(inbox["needs_you"]):  # oldest first, so the newest hold wins
+        pending[item["decision"].nonprofit_id] = item["decision"]
+    suggestions_panel(donor, nonprofits, registry, pending)
 
     naive_agent_panel(donor, nonprofits)
 

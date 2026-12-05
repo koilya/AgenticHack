@@ -300,12 +300,13 @@ Declines are logged but not shown in the giver's inbox, apart from a count.
 
 ### giving/giver_agent.py
 `suggest(donor, nonprofits, profiles, ledger_entries) -> list[Suggestion]`
+- `profiles` maps nonprofit id to its `profile.to_agent_json` dict, which carries the charity check: what giver agents read.
 - Candidates: nonprofits whose charity check is `allow`, whose cause is in `causes` or `open_to_causes`, not excluded, and not already paid by this giver this year.
 - Rank mandate causes above open-to causes. Return the top 3.
 - Amount = the nonprofit's `ask_amount`, capped at `max_per_gift`.
 
 `act(donor, suggestion) -> Decision`
-- Builds an ask with `target_kind="giver"` and runs it through `gate.authorize`.
+- Builds an ask with `target_kind="giver"` (`target_ref` is the giver's handle for that nonprofit) and runs it through `gate.authorize`.
 - If the outcome is `allow` with tag `autonomous`, it pays and the decision is logged with `autonomous: true`.
 - Otherwise the suggestion sits in the inbox for the human to confirm.
 - With `autonomous_pct: 0` the agent never pays by itself.
@@ -428,9 +429,9 @@ Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from 
 
 **Giver tab** (choose a giver at the top)
 - **Mandate:** editable causes, open-to causes, budget, cap, near-miss %, autonomous %, per-gift autonomous ceiling, and the matching opt-in switch. Show the autonomous pot used and remaining.
-- **Incoming ask (demo):** stage 3 stand-in until N2/N4 exist. Pick a nonprofit and send its `ask_amount` to this giver through `gate.authorize`; an `allow` is paid at once. The inbox is rebuilt from the ledger. Remove or replace it once `route_ask` and `giver_agent` feed the inbox.
+- **Incoming ask (demo):** a demo control. Pick any nonprofit and send its `ask_amount` to this giver through `gate.authorize`; an `allow` is paid at once. It covers cases the platform would never route to this giver (B2, C, D). The inbox is rebuilt from the ledger.
 - **Inbox:** grouped as *Paid by your agent*, *Needs you* (with the tag: slightly over, new interest, needs approval, or check says ask), and *Blocked*. A count of quiet declines. Each item shows the charity check card and, for holds, an Approve button.
-- **Suggestions:** the agent's proposed nonprofits, each with why, and a Confirm button. "Run my agent" triggers `suggest` and `act`.
+- **Suggestions:** the agent's proposed nonprofits, each with why, and a Confirm button. "Run my agent" triggers `suggest` and `act`, skipping suggestions that already wait in the inbox. Confirm approves that waiting hold, or acts and approves.
 
 **Ledger tab:** table of all entries, a "Verify chain" button, and the active store.
 

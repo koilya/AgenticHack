@@ -177,3 +177,26 @@ def test_before_after_naive_agent_on_one_screen(app):
     assert any("Derek Halvorsen" in e.value for e in app.error)  # "before" still shown
     [paid] = payments()
     assert paid["nonprofit_id"] == "n1"
+
+
+def test_run_my_agent_pays_case_a_alone_and_queues_the_rest(app):
+    app.button(key="run-agent").click().run()
+    assert not app.exception
+    assert [(p["nonprofit_id"], p["autonomous"]) for p in payments()] == [("n1", True)]
+    assert "Paid by your agent (1)" in subheaders(app)
+    assert "Needs you (2)" in subheaders(app)
+    assert any("queued 2 for you" in s.value for s in app.success)
+
+    # Running again does not duplicate the queued asks. With n1 paid, the open-to cause
+    # (n5, housing) moves into the top 3 and is queued as a new interest (case D2).
+    app.button(key="run-agent").click().run()
+    held = [d["nonprofit_id"] for d in decisions() if d["outcome"] == "hold"]
+    assert sorted(held) == ["n2", "n3", "n5"]
+    assert "Needs you (3)" in subheaders(app)
+    assert ":orange-badge[new interest]" in page_text(app)
+
+    # Confirming a queued suggestion approves its hold and pays it.
+    app.button(key="confirm-n2").click().run()
+    assert not app.exception
+    assert [p["nonprofit_id"] for p in payments()] == ["n1", "n2"]
+    assert "Needs you (2)" in subheaders(app)
