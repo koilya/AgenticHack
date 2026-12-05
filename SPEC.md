@@ -272,15 +272,15 @@ Fields: `legal_name, ein, registration_status, cause, mission, programs, locatio
 
 `apply_document(profile, doc_text, filename) -> (Profile, list[str])`
 - Scan `doc_text` with the same instruction patterns as the charity check. On a match, reject the document, log it, and return a message saying why.
-- Extract candidate field values. Mock mode parses `Key: value` lines; live mode uses `llm.complete()` with the document passed as data.
+- Extract candidate field values. Mock mode parses `Key: value` lines; live mode uses `llm.complete(prompt, "extract_fields")` with the document passed as data, and falls back to parsing the lines if the model returns no fields.
 - A `missing` field becomes `document_backed`.
 - A `public` or `self_declared` field that the document agrees with becomes `document_backed`.
-- A document can never change a `verified` field. A disagreement sets that field's status to `conflict` for a human to resolve.
+- A document can never change a `verified` field. A disagreement sets that field's status to `conflict` for a human to resolve. This applies to any disagreement with an existing value (verified, public, self_declared or document_backed): the old value is kept and the status becomes `conflict`.
 - Log a `document` ledger entry with filename and SHA-256 of the content.
 - Return the updated profile and plain-language messages for the chat ("Filled year founded from annual-report.txt").
 
 `set_field(profile, name, value) -> Profile`
-- Manual entry by the nonprofit; status `self_declared`.
+- Manual entry by the nonprofit; status `self_declared`. A `verified` field cannot be overwritten by hand (`PermissionError`). In the chat, typed text is scanned with the same instruction patterns and refused on a match.
 
 `to_agent_json(profile, check_result) -> dict`
 - What giver agents read: every field with its status and source, the list of documents and proofs by hash, and the charity check summary.

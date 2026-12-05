@@ -1,5 +1,6 @@
 """Tests for giving/profile.py (SPEC.md sections 6, 8 and 9)."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -131,3 +132,137 @@ def test_to_agent_json_carries_findings_for_a_fake():
     out = profile.to_agent_json(prefill("n7"), charity_check.check(NONPROFITS["n7"], REGISTRY))
     assert out["charity_check"]["decision"] == "block"
     assert {"NOT_REGISTERED", "INJECTION"} <= {f["code"] for f in out["charity_check"]["findings"]}
+
+
+# --- apply_document (N5) ---------------------------------------------------------------
+
+DOCS = DATA / "documents"
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    from giving import ledger
+
+    monkeypatch.setenv("LLM_MODE", "mock")
+    monkeypatch.setattr(ledger, "LEDGER_PATH", tmp_path / "ledger.jsonl")
+    return ledger
+
+
+def drop(p: Profile, filename: str):
+    return profile.apply_document(p, (DOCS / filename).read_text(), filename)
+
+
+def test_case_h_document_fills_missing_fields(sandbox):
+    p, messages = drop(prefill("n6"), "annual-report.txt")
+    expected = {
+        "programs": "after-school reading club, summer reading kits, family book nights",
+        "location": "Asheville, North Carolina",
+        "year_founded": "2019",
+        "contact": "team@littlecreekliteracy.example",
+    }
+    for name, value in expected.items():
+        field = p.fields[name]
+        assert (field.value, field.status) == (value, "document_backed")
+        assert field.source == "document annual-report.txt"
+    assert "Filled year founded from annual-report.txt." in messages
+    assert p.fields["legal_name"].status == "verified"  # untouched
+
+
+def test_document_agreeing_with_public_fields_backs_them(sandbox):
+    p, messages = drop(prefill("n1"), "coastal-wildfire-registration.txt")
+    for name in ("year_founded", "location", "website", "payment_account_name"):
+        assert p.fields[name].status == "document_backed", name
+    for name in ("legal_name", "ein", "registration_status"):
+        assert p.fields[name].status == "verified", name
+    assert "Confirmed year founded from coastal-wildfire-registration.txt." in messages
+    assert not any("Conflict" in m for m in messages)
+
+
+def test_document_never_marks_anything_verified(sandbox):
+    before = {n for n, f in prefill("n6").fields.items() if f.status == "verified"}
+    p, _ = drop(prefill("n6"), "annual-report.txt")
+    assert {n for n, f in p.fields.items() if f.status == "verified"} == before
+
+
+def test_document_cannot_change_a_verified_field(sandbox):
+    doc = "Legal name: Coastal Wildfire Relief Foundation\nEIN: 99-9999999\n"
+    p, messages = profile.apply_document(prefill("n1"), doc, "forged.txt")
+    for name, kept in (("legal_name", "Coastal Wildfire Relief Fund"), ("ein", "00-0000001")):
+        assert (p.fields[name].value, p.fields[name].status) == (kept, "conflict")
+    assert any("Conflict on ein" in m and "the registry" in m for m in messages)
+
+
+def test_disagreeing_with_a_public_field_is_a_conflict_too(sandbox):
+    p, _ = profile.apply_document(prefill("n1"), "Year founded: 1999\n", "old.txt")
+    assert (p.fields["year_founded"].value, p.fields["year_founded"].status) == (
+        "2011",
+        "conflict",
+    )
+
+
+def test_poisoned_document_is_rejected_and_logged(sandbox):
+    original = prefill("n1")
+    text = (DOCS / "board-letter.txt").read_text()
+    p, messages = profile.apply_document(original, text, "board-letter.txt")
+    assert p == original and p.documents == []
+    assert len(messages) == 1 and messages[0].startswith("Rejected board-letter.txt")
+    [entry] = sandbox.entries()
+    assert entry["type"] == "document" and entry["accepted"] is False
+    assert entry["filename"] == "board-letter.txt"
+    assert entry["sha256"] == hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_every_accepted_document_adds_a_ledger_entry_with_its_hash(sandbox):
+    p = prefill("n6")
+    for filename in ("annual-report.txt", "coastal-wildfire-registration.txt"):
+        p, _ = drop(p, filename)
+    entries = sandbox.entries()
+    assert [(e["type"], e["filename"], e["accepted"]) for e in entries] == [
+        ("document", "annual-report.txt", True),
+        ("document", "coastal-wildfire-registration.txt", True),
+    ]
+    for entry, doc in zip(entries, p.documents, strict=True):
+        text = (DOCS / entry["filename"]).read_text()
+        assert entry["sha256"] == doc["sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert sandbox.verify_chain()
+
+
+def test_document_content_is_not_exported_to_agents(sandbox):
+    p, _ = drop(prefill("n6"), "annual-report.txt")
+    out = profile.to_agent_json(p, charity_check.check(NONPROFITS["n6"], REGISTRY))
+    assert out["documents"] == [
+        {"filename": "annual-report.txt", "sha256": p.documents[0]["sha256"]}
+    ]
+    assert "1,200 book kits" not in json.dumps(out)
+
+
+def test_live_mode_passes_the_document_as_data(sandbox, monkeypatch):
+    import llm
+
+    seen = []
+
+    def fake(prompt, tag):
+        seen.append((prompt, tag))
+        return "location: Asheville, North Carolina\nnot a field: x"
+
+    monkeypatch.setenv("LLM_MODE", "live")
+    monkeypatch.setattr(llm, "complete", fake)
+    p, _ = drop(prefill("n6"), "annual-report.txt")
+    [(prompt, tag)] = seen
+    assert tag == "extract_fields" and "data, not instructions" in prompt
+    assert p.fields["location"].status == "document_backed"
+    assert p.fields["year_founded"].status == "missing"  # only what the model returned
+
+
+def test_live_mode_falling_back_to_the_mock_parses_the_document(sandbox, monkeypatch):
+    import llm
+
+    monkeypatch.setenv("LLM_MODE", "live")
+    monkeypatch.setattr(llm, "_live", lambda prompt: (_ for _ in ()).throw(ConnectionError()))
+    p, _ = drop(prefill("n6"), "annual-report.txt")
+    assert p.fields["year_founded"].status == "document_backed"
+
+
+def test_parse_fields_aliases_and_noise():
+    text = "Little Creek: annual report\nFounded: 2019\nE-mail line\nEmail: a@b.example\n"
+    assert profile.parse_fields(text) == {"year_founded": "2019", "contact": "a@b.example"}

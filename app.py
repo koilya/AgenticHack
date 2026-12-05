@@ -152,8 +152,66 @@ def get_profile(nonprofit: dict, registry: list[dict]) -> Profile:
     return st.session_state[key]
 
 
+def chat_reply(nonprofit_id: str, text: str) -> list[str]:
+    """A typed `Field: value` from the nonprofit, saved as self_declared."""
+    key = f"profile-{nonprofit_id}"
+    if charity_check.find_instructions(text):
+        return ["Not saved: that text contains instructions addressed to AI agents."]
+    values = profile.parse_fields(text)
+    if not values:
+        names = ", ".join(profile.label(f) for f in profile.FIELDS)
+        return [f"Type a field and a value, like `Year founded: 2019`. Fields: {names}."]
+    replies = []
+    for name, value in values.items():
+        try:
+            st.session_state[key] = profile.set_field(st.session_state[key], name, value)
+            replies.append(f"Saved {profile.label(name)} as self-declared.")
+        except PermissionError as exc:
+            replies.append(f"Not saved: {exc}.")
+    return replies
+
+
+def profile_chat(nonprofit: dict) -> None:
+    """Type a value or drop a text file; the reply says what changed."""
+    nid = nonprofit["id"]
+    log = st.session_state.setdefault(f"chat-{nid}", [])
+    done = st.session_state.setdefault(f"uploaded-{nid}", set())
+
+    upload = st.file_uploader("Drop a text file", type=["txt", "md"], key=f"upload-{nid}")
+    if upload is not None and upload.file_id not in done:
+        done.add(upload.file_id)
+        text = upload.getvalue().decode("utf-8", errors="replace")
+        updated, messages = profile.apply_document(
+            st.session_state[f"profile-{nid}"], text, upload.name
+        )
+        st.session_state[f"profile-{nid}"] = updated
+        log += [("user", f"Dropped {upload.name}"), ("assistant", "\n\n".join(messages))]
+
+    typed = st.chat_input("Field: value", key=f"chat-input-{nid}")
+    if typed:
+        log += [("user", typed), ("assistant", "\n\n".join(chat_reply(nid, typed)))]
+
+    with st.container(height=260):
+        if not log:
+            st.caption(
+                "Fill or confirm your profile. Documents are read as data and never "
+                "marked verified; only the charity registry verifies."
+            )
+        for role, text in log:
+            st.chat_message(role).markdown(md(text))
+
+
 def profile_panel(nonprofit: dict, registry: list[dict]) -> None:
     st.header("Receiver profile")
+    get_profile(nonprofit, registry)
+    fields_col, chat_col = st.columns([3, 2])
+    with chat_col:
+        profile_chat(nonprofit)  # first, so the fields show this run's changes
+    with fields_col:
+        profile_fields(nonprofit, registry)
+
+
+def profile_fields(nonprofit: dict, registry: list[dict]) -> None:
     current = get_profile(nonprofit, registry)
     if st.toggle("View as agent", key=f"agent-view-{nonprofit['id']}"):
         check = charity_check.check(nonprofit, registry)

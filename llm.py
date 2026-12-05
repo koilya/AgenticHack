@@ -36,6 +36,8 @@ MOCK_RESPONSES = {
         "Thank you for considering us.\n\n"
         "{name}"
     ),
+    # giving/profile.py: empty, so profile.apply_document parses `Key: value` lines itself.
+    "extract_fields": "",
 }
 
 
