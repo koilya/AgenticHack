@@ -261,7 +261,17 @@ def test_models_serialise():
     )
     policy = PolicyResult(decision="ask_human", tags=["slightly_over"], reasons=["over cap"])
     decision = Decision(
-        "a1", "hold", ["check says ask"], ["slightly_over"], False, check, policy, "t"
+        ask_id="a1",
+        donor_id="d1",
+        nonprofit_id="n2",
+        amount=110000,
+        outcome="hold",
+        reasons=["check says ask"],
+        tags=["slightly_over"],
+        autonomous=False,
+        check=check,
+        policy=policy,
+        timestamp="t",
     )
     assert json.loads(json.dumps(asdict(decision)))["check"]["findings"][0]["code"] == "NEW_DOMAIN"
     profile = Profile("n6", {"ein": ProfileField("00-0000006", "verified", "registry")})

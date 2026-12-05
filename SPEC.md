@@ -151,6 +151,7 @@ hang/
 ```
 
 - `policy` is the giver's mandate.
+- `require_verified` is reserved: no rule in section 6 reads it. The gate already never allows a gift unless the charity check says `allow`.
 - At least one giver has `match_opt_in: false` and one has `autonomous_pct: 0`.
 - The `canary` string exists only so tests can prove mandate data never reaches the nonprofit side.
 
@@ -222,7 +223,7 @@ Three small text files for the demo: one that confirms existing fields, one that
 - `CheckResult(score, findings, decision)` where decision is `allow | ask | block`
 - `PolicyResult(decision, tags, reasons)` where decision is `accept | ask_human | decline` and tags come from `autonomous, needs_approval, slightly_over, new_interest`
 - `Suggestion(nonprofit_id, amount, why)`
-- `Decision(ask_id, outcome, reasons, tags, autonomous, check, policy, timestamp, token)` where outcome is `allow | hold | block`
+- `Decision(ask_id, donor_id, nonprofit_id, amount, outcome, reasons, tags, autonomous, check, policy, timestamp, token)` where outcome is `allow | hold | block`. `donor_id`, `nonprofit_id` and `amount` are inside the signed token, so an allow pays only that amount, from that giver, to that charity.
 
 Defaults: `Profile.documents` and `Profile.proofs` default to empty lists; `Decision.token` defaults to `""` until `gate.authorize` or `gate.approve` signs it.
 
@@ -321,6 +322,7 @@ Start at 100 and subtract:
 | WEB_WARNINGS (S1) | live web search returns scam or fraud warnings about this organisation | 35 | no |
 
 - Use `difflib.SequenceMatcher` for similarity.
+- Score = `max(0, 100 - sum of penalties)`, never negative.
 - Decision: `block` if any forcing finding; else `ask` if score under 70; else `allow`.
 - Deterministic. No LLM.
 - `WEB_WARNINGS` exists only when `LIVE_SEARCH=on`, and can move a clean charity to `ask`, never to `block`.
@@ -346,6 +348,7 @@ Start at 100 and subtract:
 ### giving/pay.py
 `pay(decision, nonprofit) -> receipt`
 - Raises `PermissionError` unless `gate.verify(decision)` is true and outcome is `allow`.
+- Also raises `PermissionError` if `nonprofit` is not the decision's `nonprofit_id`, or if the ledger already holds a payment for that `ask_id` (one allow pays once).
 - Writes a receipt and appends a `payment` ledger entry carrying the `autonomous` flag.
 
 ### giving/naive_agent.py
