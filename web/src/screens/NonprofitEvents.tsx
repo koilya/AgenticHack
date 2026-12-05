@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, type EventScope, type EventsView } from "../api";
 import { Icon } from "../icons";
-import { Badge, LoadError, Loading, RunSteps, useAction, useLoad, usePollWhileRunning } from "../ui";
+import { Badge, FitScore, LoadError, Loading, RunSteps, useAction, useLoad, usePollWhileRunning } from "../ui";
 
 const SCOPES: { key: EventScope; label: string }[] = [
   { key: "city", label: "City" },
@@ -184,14 +184,7 @@ function EventCard({ event: e }: { event: EventsView["events"][number] }) {
             </Badge>
           </div>
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div className="num" style={{ font: "700 26px/1 'Space Grotesk', sans-serif" }}>
-            {e.score}
-          </div>
-          <div className="lbl" style={{ fontSize: 11 }}>
-            Fit score
-          </div>
-        </div>
+        <FitScore score={e.score} max={e.max_score} />
       </div>
 
       {e.why_attend && <p style={{ margin: 0, fontSize: 16 }}>{e.why_attend}</p>}

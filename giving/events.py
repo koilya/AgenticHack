@@ -58,6 +58,10 @@ MAX_YOUR_FUNDERS = 2
 OTHER_FUNDER = 1
 MAX_OTHER_FUNDERS = 3
 STARTS_SOON = 1
+# The most an event can score, shown next to its fit score as "score/max".
+MAX_SCORE = (
+    FITS_CAUSE + YOUR_FUNDER * MAX_YOUR_FUNDERS + OTHER_FUNDER * MAX_OTHER_FUNDERS + STARTS_SOON
+)
 
 PLACE = re.compile(r"^[^\W\d_][\w .,'-]{1,79}$")
 FUNDING_ORG = re.compile(

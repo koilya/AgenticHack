@@ -50,10 +50,10 @@ export function SignIn({ givers: allGivers, nonprofits: allNonprofits }: { giver
 
   return (
     <div className="signin">
-      <section aria-label="About Hang" className="signin-about">
+      <section aria-label="About HAND" className="signin-about">
         <div className="row" style={{ gap: 12 }}>
           <Logo size={36} />
-          <span style={{ font: "700 30px/1 'Space Grotesk', Inter, sans-serif", letterSpacing: "-0.02em" }}>Hang</span>
+          <span style={{ font: "700 30px/1 'Space Grotesk', Inter, sans-serif", letterSpacing: "-0.02em" }}>HAND</span>
         </div>
         <div className="stack" style={{ gap: 32, maxWidth: 560 }}>
           <h1 style={{ fontSize: 56, lineHeight: 1.02 }}>

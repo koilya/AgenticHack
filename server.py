@@ -277,7 +277,7 @@ def _message_kind(text: str) -> str:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Hang", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(title="HAND", docs_url="/api/docs", openapi_url="/api/openapi.json")
     state = State()
     app.state.hang = state
 
@@ -380,7 +380,7 @@ def create_app() -> FastAPI:
         if entry is None:
             raise HTTPException(404, f"EIN {ein} is not in the charity registry")
         if any(n["ein"] == entry["ein"] for n in nonprofits()):
-            raise HTTPException(409, f"EIN {ein} already has an account on Hang")
+            raise HTTPException(409, f"EIN {ein} already has an account on HAND")
         if not live_search():
             raise HTTPException(409, "Live search is off. Set LIVE_SEARCH=on to fill from the web.")
         hits = web_signals.profile_hits(entry["legal_name"])
@@ -407,7 +407,7 @@ def create_app() -> FastAPI:
         if body.payment_method not in PAYMENT_METHODS:
             raise HTTPException(400, f"unknown payment method {body.payment_method!r}")
         if any(n["ein"] == body.ein for n in nonprofits()):
-            raise HTTPException(409, f"EIN {body.ein} already has an account on Hang")
+            raise HTTPException(409, f"EIN {body.ein} already has an account on HAND")
         refuse_instructions(
             [
                 body.name,
@@ -565,6 +565,7 @@ def create_app() -> FastAPI:
                     "prospect_id": ranked.prospect_id,
                     "name": person["name"],
                     "score": ranked.score,
+                    "max_score": prospect.max_score(person),
                     "reasons": [
                         {"text": r.text, "source_id": r.source_id, "source": sources[r.source_id]}
                         for r in ranked.reasons
@@ -599,6 +600,7 @@ def create_app() -> FastAPI:
                     "kind": org["kind"],
                     "url": org["url"],
                     "score": ranked.score,
+                    "max_score": prospect.max_score(org),
                     "reasons": [
                         {
                             "text": r.text,
@@ -688,7 +690,7 @@ def create_app() -> FastAPI:
             "place": current.get("place"),
             "steps": current.get("steps", []),
             "events": [
-                {"rank": rank, **event}
+                {"rank": rank, **event, "max_score": event_agent.MAX_SCORE}
                 for rank, event in enumerate(run.events if run else [], start=1)
             ],
             "error": current.get("error"),
@@ -1017,7 +1019,7 @@ def create_app() -> FastAPI:
         index = WEB_DIST / "index.html"
         if not index.exists():
             return HTMLResponse(
-                "<h1>Hang API is running</h1><p>Build the web UI with "
+                "<h1>HAND API is running</h1><p>Build the web UI with "
                 "<code>npm --prefix web install && npm --prefix web run build</code>, "
                 "or run <code>npm --prefix web run dev</code>.</p>"
             )

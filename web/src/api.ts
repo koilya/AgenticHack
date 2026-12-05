@@ -165,6 +165,7 @@ export interface OutreachView {
     prospect_id: string;
     name: string;
     score: number;
+    max_score: number;
     reasons: { text: string; source_id: string; source: string }[];
   }[];
   givers: { handle: string; strength: "high" | "medium"; basis: string[]; sent: boolean }[];
@@ -185,6 +186,7 @@ export interface FundersView {
     kind: "foundation" | "corporate" | "government" | "other_org";
     url: string;
     score: number;
+    max_score: number;
     reasons: { text: string; source_id: string; source: string; url: string }[];
   }[];
   error: string | null;
@@ -210,6 +212,7 @@ export interface EventsView {
     place: string | null;
     format: "in_person" | "online" | "hybrid" | null;
     score: number;
+    max_score: number;
     reasons: string[];
     why_attend: string;
     organisations: { name: string; role: "host" | "sponsor" | "speaker_org" | "partner" }[];

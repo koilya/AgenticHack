@@ -38,7 +38,7 @@ export function SignUp({ role, onCreated }: { role: "nonprofit" | "giver"; onCre
       <header className="row-between" style={{ maxWidth: 760, width: "100%" }}>
         <a href={href({ area: "home" })} className="row" style={{ gap: 10, color: "#17191E", textDecoration: "none" }}>
           <Logo size={28} />
-          <span style={{ font: "700 22px/1 'Space Grotesk', Inter, sans-serif" }}>Hang</span>
+          <span style={{ font: "700 22px/1 'Space Grotesk', Inter, sans-serif" }}>HAND</span>
         </a>
         <a href={href({ area: "home" })} className="btn btn-sm btn-secondary">
           Back to sign in
@@ -180,7 +180,7 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
           <span className="mono hint">{nonprofit.id}</span>
         </div>
         <p style={{ margin: 0, fontSize: 16 }}>
-          <strong>{nonprofit.name}</strong> is on Hang. This is what every giver agent sees first:
+          <strong>{nonprofit.name}</strong> is on HAND. This is what every giver agent sees first:
         </p>
         <CheckCard check={check} />
         <p className="hint" style={{ margin: 0 }}>
@@ -411,7 +411,7 @@ function RegistryNote({ lookup, name, onUse }: { lookup: Lookup; name: string; o
       <div className="signup-note note-red">
         <Icon name="x" size={18} />
         <span>
-          <strong>{entry.legal_name}</strong> already has an account on Hang.
+          <strong>{entry.legal_name}</strong> already has an account on HAND.
         </span>
       </div>
     );

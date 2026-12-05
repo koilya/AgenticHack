@@ -162,6 +162,8 @@ def test_outreach_shows_sourced_prospects_and_drafts(client):
     view = ok(client.get("/api/nonprofit/n1/outreach"))
     [first, *_] = view["prospects"]
     assert first["rank"] == 1
+    for p in view["prospects"]:  # "score/max": 3 points per scorable public record
+        assert 0 < p["score"] <= p["max_score"] and p["max_score"] % 3 == 0
     assert all(r["source_id"].startswith(first["prospect_id"]) for r in first["reasons"])
     assert all(r["source"] for r in first["reasons"])
     assert "CANARY-PRIVATE" not in json.dumps(view)
@@ -492,7 +494,7 @@ def test_sign_ups_survive_a_restart(client):
 def test_web_details_need_live_search_and_an_unclaimed_registered_ein(client):
     assert client.post("/api/registry/95-1831116/web-details").status_code == 409  # off
     assert client.post("/api/registry/12-3456789/web-details").status_code == 404
-    assert client.post("/api/registry/83-4200562/web-details").status_code == 409  # on Hang
+    assert client.post("/api/registry/83-4200562/web-details").status_code == 409  # on HAND
 
 
 def test_web_details_search_the_registered_name_only(client, monkeypatch):
@@ -587,11 +589,12 @@ def test_funder_run_shows_steps_sources_and_drafts(client, monkeypatch):
     assert seen["location"] == "Paradise, California"  # from the receiver profile
     assert [s["status"] for s in view["steps"]] == ["done", "done", "skipped", "done"]
     [f1] = view["funders"]
-    assert (f1["prospect_id"], f1["name"], f1["kind"], f1["score"]) == (
+    assert (f1["prospect_id"], f1["name"], f1["kind"], f1["score"], f1["max_score"]) == (
         "f1",
         "North Valley Community Foundation",
         "foundation",
         3,
+        3,  # one record: a gift is 3/3, a statement would be 1/3
     )
     [reason] = f1["reasons"]
     assert reason["source_id"] == "f1-r1" and reason["url"] == hit.url
@@ -665,10 +668,11 @@ def test_events_run_shows_speakers_and_refuses_bad_places(client, monkeypatch):
         time.sleep(0.02)
     assert view["status"] == "done"
     [summit] = view["events"]
-    assert (summit["rank"], summit["name"], summit["url"]) == (
+    assert (summit["rank"], summit["name"], summit["url"], summit["max_score"]) == (
         1,
         "Wildfire Recovery Summit",
         hit.url,
+        12,
     )
     assert summit["speakers"] == [
         {
