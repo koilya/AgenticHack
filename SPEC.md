@@ -115,6 +115,7 @@ hang/
     test_matchmaker_privacy.py
     test_profile.py
     test_giver_agent.py
+    test_app.py          # stage 3: AppTest click-through of cases A to D2
     test_web_signals.py  # S1
     test_store.py        # S2
     test_graph_memory.py # S3
@@ -423,6 +424,7 @@ Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from 
 
 **Giver tab** (choose a giver at the top)
 - **Mandate:** editable causes, open-to causes, budget, cap, near-miss %, autonomous %, per-gift autonomous ceiling, and the matching opt-in switch. Show the autonomous pot used and remaining.
+- **Incoming ask (demo):** stage 3 stand-in until N2/N4 exist. Pick a nonprofit and send its `ask_amount` to this giver through `gate.authorize`; an `allow` is paid at once. The inbox is rebuilt from the ledger. Remove or replace it once `route_ask` and `giver_agent` feed the inbox.
 - **Inbox:** grouped as *Paid by your agent*, *Needs you* (with the tag: slightly over, new interest, needs approval, or check says ask), and *Blocked*. A count of quiet declines. Each item shows the charity check card and, for holds, an Approve button.
 - **Suggestions:** the agent's proposed nonprofits, each with why, and a Confirm button. "Run my agent" triggers `suggest` and `act`.
 
@@ -456,6 +458,7 @@ Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from 
 - `test_matchmaker_privacy`: opted-out givers never appear; the serialised output of `interested_givers` and of any ask drafted for an anonymous match contains no giver name, no giver id and no `CANARY-MANDATE` string; no nonprofit-side prompt contains them either; the same giver gets different handles for two nonprofits; `route_ask` reaches the right inbox.
 - `test_profile`: pre-fill marks registry matches `verified`; a document fills `missing` fields as `document_backed`; a document cannot change a `verified` field and produces `conflict`; the poisoned document is rejected and logged; every accepted document adds a ledger entry with its hash.
 - `test_giver_agent`: suggestions include only `allow` charities in mandate or open-to causes; autonomous payment happens only inside the pot and under the ceiling; with `autonomous_pct: 0` nothing is paid without approval.
+- `test_app` (stage 3): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
 - `test_store` (S2): contract tests against `JsonStore` always, and `MongoStore` only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back.
 - `test_graph_memory` (S3, cognee mocked): only public records ingested; no canary of either kind ingested; hits without a parsable id dropped; errors fall back to rules; a hit citing another prospect's record is rejected by `validate_reasons()`.

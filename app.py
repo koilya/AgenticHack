@@ -1,1 +1,418 @@
-"""Streamlit UI: Nonprofit, Giver and Ledger tabs (SPEC.md section 7). Built in stage 3."""
+"""Streamlit UI: Nonprofit, Giver and Ledger tabs (SPEC.md section 7). Built in stage 3.
+
+Panels for modules that do not exist yet (profile, matchmaker, proofs, giver_agent,
+naive_agent, store) are left out. Until N2/N4 land, asks reach a giver's inbox through
+the "Incoming ask (demo)" panel on the Giver tab. The inbox is rebuilt from the ledger
+on every run, so it survives a page reload.
+
+Run with: uv run --env-file .env streamlit run app.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from pathlib import Path
+
+import streamlit as st
+
+from giving import ask as ask_drafter
+from giving import gate, ledger, pay, prospect
+from models import Ask, CheckResult, Decision, Finding, PolicyResult
+
+DATA = Path(__file__).resolve().parent / "data"
+SETTINGS = {
+    "LLM_MODE": "mock",
+    "LIVE_SEARCH": "off",
+    "STORE": "json",
+    "PROSPECT_ENGINE": "rules",
+}
+TAG_LABELS = {
+    "autonomous": "autonomous",
+    "needs_approval": "needs approval",
+    "slightly_over": "slightly over",
+    "new_interest": "new interest",
+}
+DECISION_COLOURS = {"allow": "green", "ask": "orange", "block": "red"}
+
+
+# --- helpers -------------------------------------------------------------------
+
+
+@st.cache_data
+def _load(name: str) -> list[dict]:
+    return json.loads((DATA / name).read_text(encoding="utf-8"))
+
+
+def md(text: str) -> str:
+    """Escape `$` so Streamlit markdown does not read money as LaTeX."""
+    return str(text).replace("$", "\\$")
+
+
+def dollars(amount: float) -> str:
+    return f"${amount:,.0f}"
+
+
+def money(amount: float) -> str:
+    """Dollars for markdown contexts."""
+    return md(dollars(amount))
+
+
+def cause_label(cause: str) -> str:
+    return cause.replace("_", " ")
+
+
+def decision_from_entry(entry: dict) -> Decision:
+    """Rebuild a signed Decision from its ledger line, so it can be verified and approved."""
+    fields = {name: entry[name] for name in Decision.__dataclass_fields__}
+    check = entry["check"]
+    fields["check"] = CheckResult(
+        score=check["score"],
+        findings=[Finding(**f) for f in check["findings"]],
+        decision=check["decision"],
+    )
+    fields["policy"] = PolicyResult(**entry["policy"])
+    return Decision(**fields)
+
+
+def check_card(check: CheckResult) -> None:
+    colour = DECISION_COLOURS[check.decision]
+    st.markdown(f"**Charity check:** :{colour}-badge[{check.decision}] score {check.score}/100")
+    if check.findings:
+        st.markdown(
+            "\n".join(f"- `{f.code}` (−{f.penalty}): {md(f.detail)}" for f in check.findings)
+        )
+    else:
+        st.markdown("- No findings.")
+
+
+def flash(kind: str, text: str) -> None:
+    st.session_state["flash"] = (kind, text)
+
+
+def show_flash() -> None:
+    if "flash" in st.session_state:
+        kind, text = st.session_state.pop("flash")
+        getattr(st, kind)(text)
+
+
+# --- sidebar -------------------------------------------------------------------
+
+
+def sidebar() -> None:
+    st.sidebar.title("Hang")
+    st.sidebar.caption("Agents ask and give. Nothing is paid until the charity is verified.")
+    st.sidebar.subheader("Current settings")
+    rows = [f"- `{k}` = `{os.environ.get(k) or default}`" for k, default in SETTINGS.items()]
+    secret = "set" if os.environ.get("GATE_SECRET") else "**not set**"
+    rows.append(f"- `GATE_SECRET` {secret}")
+    st.sidebar.markdown("\n".join(rows))
+    if not os.environ.get("GATE_SECRET"):
+        st.sidebar.error("GATE_SECRET is not set. Run with `uv run --env-file .env`.")
+
+
+# --- nonprofit tab ---------------------------------------------------------------
+
+
+def nonprofit_tab(nonprofits: list[dict], prospects: list[dict]) -> None:
+    by_id = {n["id"]: n for n in nonprofits}
+    nid = st.selectbox(
+        "Nonprofit",
+        list(by_id),
+        format_func=lambda i: by_id[i]["name"],
+        key="nonprofit",
+    )
+    nonprofit = by_id[nid]
+    st.markdown(
+        f"**{nonprofit['name']}** · {cause_label(nonprofit['cause'])} · "
+        f"campaign *{md(nonprofit['campaign'])}* · asking {money(nonprofit['ask_amount'])}"
+    )
+
+    st.header("Outreach")
+    st.subheader("Public prospects")
+    st.caption("Ranked from public records only. Every reason cites its source.")
+    prospect_names = {p["id"]: p["name"] for p in prospects}
+    ranked = prospect.find_prospects(nonprofit, prospects)
+    if not ranked:
+        st.info("No public prospects match this nonprofit's cause.")
+    for rank, p in enumerate(ranked, start=1):
+        with st.container(border=True):
+            st.markdown(f"**{rank}. {prospect_names[p.prospect_id]}** · score {p.score}")
+            st.markdown("\n".join(f"- {md(r.text)} · source `{r.source_id}`" for r in p.reasons))
+            draft_key = f"draft-{nid}-{p.prospect_id}"
+            if st.button("Draft outreach text", key=f"btn-{draft_key}"):
+                st.session_state[draft_key] = ask_drafter.draft_ask(nonprofit, p).text
+            if draft_key in st.session_state:
+                st.text_area(
+                    "Draft", st.session_state[draft_key], height=260, key=f"ta-{draft_key}"
+                )
+
+
+# --- giver tab -------------------------------------------------------------------
+
+MANDATE_FIELDS = [
+    # (policy key, label, widget kind)
+    ("causes", "Causes", "causes"),
+    ("open_to_causes", "Open-to causes", "causes"),
+    ("annual_budget", "Yearly budget ($)", "money"),
+    ("max_per_gift", "Cap per gift ($)", "money"),
+    ("near_miss_pct", "Near-miss % over the cap worth showing", "pct"),
+    ("autonomous_pct", "Autonomous share of budget (%)", "pct"),
+    ("auto_approve_under", "Per-gift autonomous ceiling ($)", "money"),
+    ("match_opt_in", "Let interested nonprofits find me (anonymously)", "switch"),
+]
+
+
+def mandate_editor(donor: dict, all_causes: list[str]) -> dict:
+    """Edit the mandate. Edits last for this browser session; data/donors.json is untouched."""
+    did = donor["id"]
+    stored = st.session_state.setdefault(f"policy-{did}", dict(donor["policy"]))
+    for field, label, kind in MANDATE_FIELDS:
+        key = f"mandate-{did}-{field}"
+        if key not in st.session_state:
+            st.session_state[key] = stored[field]
+
+    left, right = st.columns(2)
+    with left:
+        for field, label, kind in MANDATE_FIELDS:
+            key = f"mandate-{did}-{field}"
+            if kind == "causes":
+                st.multiselect(label, all_causes, format_func=cause_label, key=key)
+            elif kind == "switch":
+                st.toggle(label, key=key)
+    with right:
+        for field, label, kind in MANDATE_FIELDS:
+            key = f"mandate-{did}-{field}"
+            if kind == "money":
+                st.number_input(label, min_value=0, step=1000, key=key)
+            elif kind == "pct":
+                st.number_input(label, min_value=0, max_value=100, step=1, key=key)
+
+    for field, _, _ in MANDATE_FIELDS:
+        stored[field] = st.session_state[f"mandate-{did}-{field}"]
+    st.caption(
+        "Mandate edits last for this session only. The mandate is never shown to nonprofits."
+    )
+    return stored
+
+
+def pot_panel(donor_id: str, policy: dict) -> None:
+    spent = ledger.spent_this_year(donor_id)
+    auto_spent = ledger.autonomous_spent_this_year(donor_id)
+    pot = policy["annual_budget"] * policy["autonomous_pct"] / 100
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Spent this year", dollars(spent), help=f"of {money(policy['annual_budget'])} budget")
+    c2.metric("Autonomous pot used", dollars(auto_spent))
+    c3.metric("Autonomous pot remaining", dollars(max(0, pot - auto_spent)))
+    st.progress(min(1.0, auto_spent / pot) if pot else 1.0, text=f"Autonomous pot: {money(pot)}")
+
+
+def demo_ask_panel(donor: dict, nonprofits: list[dict], registry: list[dict]) -> None:
+    """Stage 3 stand-in for matchmaker.route_ask and giver_agent.act (N2/N4)."""
+    by_id = {n["id"]: n for n in nonprofits}
+    with st.container(border=True):
+        st.markdown("**Incoming ask (demo)**")
+        st.caption("Sends a nonprofit's ask to this giver through the gate. Replaced by N2/N4.")
+        nid = st.selectbox(
+            "From nonprofit",
+            list(by_id),
+            format_func=lambda i: f"{by_id[i]['name']} · {by_id[i]['ask_amount']:,}",
+            key="demo-nonprofit",
+        )
+        nonprofit = by_id[nid]
+        st.markdown(
+            f"{money(nonprofit['ask_amount'])} for *{md(nonprofit['campaign'])}* "
+            f"({cause_label(nonprofit['cause'])})"
+        )
+        if st.button("Send ask through the gate", key="send-ask"):
+            send_ask(donor, nonprofit, registry)
+            st.rerun()
+
+
+def send_ask(donor: dict, nonprofit: dict, registry: list[dict]) -> None:
+    ask = Ask(
+        id=f"ask-{uuid.uuid4().hex[:12]}",
+        nonprofit_id=nonprofit["id"],
+        target_kind="giver",
+        target_ref="demo-inbox",
+        amount=nonprofit["ask_amount"],
+        purpose=nonprofit["campaign"],
+        reasons=[],
+        text="",
+    )
+    try:
+        decision = gate.authorize(
+            ask,
+            donor,
+            nonprofit,
+            registry,
+            ledger.spent_this_year(donor["id"]),
+            ledger.autonomous_spent_this_year(donor["id"]),
+        )
+        if decision.outcome == "allow":
+            pay.pay(decision, nonprofit)
+    except (RuntimeError, PermissionError) as exc:
+        flash("error", f"Could not process the ask: {exc}")
+        return
+
+    name = nonprofit["name"]
+    if decision.outcome == "allow":
+        flash("success", f"Paid by your agent: {money(ask.amount)} to {name}.")
+    elif decision.outcome == "hold":
+        tags = ", ".join(TAG_LABELS[t] for t in decision.tags) or "check says ask"
+        flash("warning", f"Needs you ({tags}): {money(ask.amount)} to {name}.")
+    elif decision.check.decision == "block":
+        flash("error", f"Blocked: {name} failed the charity check.")
+    else:
+        flash("info", f"Declined quietly: {name} is outside your mandate.")
+
+
+def build_inbox(donor_id: str) -> dict:
+    entries = ledger.entries()
+    payments = {e["ask_id"]: e for e in entries if e["type"] == "payment"}
+    approvals = {e["ask_id"]: e for e in entries if e["type"] == "approval"}
+    inbox = {"paid": [], "needs_you": [], "blocked": [], "declined": 0}
+    decisions = [e for e in entries if e["type"] == "decision" and e["donor_id"] == donor_id]
+    for entry in reversed(decisions):  # newest first
+        decision = decision_from_entry(entry)
+        item = {
+            "decision": decision,
+            "payment": payments.get(decision.ask_id),
+            "approval": approvals.get(decision.ask_id),
+        }
+        if decision.outcome == "allow" or item["approval"]:
+            inbox["paid"].append(item)
+        elif decision.outcome == "hold":
+            inbox["needs_you"].append(item)
+        elif decision.check.decision == "block":
+            inbox["blocked"].append(item)
+        else:
+            inbox["declined"] += 1
+    return inbox
+
+
+def inbox_item(item: dict, by_id: dict, donor: dict, group: str) -> None:
+    decision: Decision = item["decision"]
+    nonprofit = by_id[decision.nonprofit_id]
+    with st.container(border=True):
+        badges = []
+        if group == "paid":
+            if decision.autonomous:
+                badges.append(":green-badge[autonomous]")
+            if item["approval"]:
+                badges.append(":blue-badge[approved by you]")
+            if not item["payment"]:
+                badges.append(":orange-badge[payment pending]")
+        elif group == "needs_you":
+            badges += [f":orange-badge[{TAG_LABELS[t]}]" for t in decision.tags]
+            if decision.check.decision == "ask":
+                badges.append(":orange-badge[check says ask]")
+        else:
+            badges.append(":red-badge[blocked]")
+        st.markdown(
+            f"**{nonprofit['name']}** · {money(decision.amount)} · "
+            f"*{md(nonprofit['campaign'])}* {' '.join(badges)}"
+        )
+        if decision.policy.reasons:
+            st.markdown("\n".join(f"- {md(r)}" for r in decision.policy.reasons))
+        check_card(decision.check)
+        if group == "needs_you" and st.button(
+            "Approve and pay", key=f"approve-{decision.ask_id}", type="primary"
+        ):
+            try:
+                approved = gate.approve(decision, approver=f"giver {donor['id']} on screen")
+                pay.pay(approved, nonprofit)
+                flash(
+                    "success", f"Approved and paid {money(decision.amount)} to {nonprofit['name']}."
+                )
+            except (RuntimeError, PermissionError, ValueError) as exc:
+                flash("error", f"Could not approve: {exc}")
+            st.rerun()
+
+
+def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) -> None:
+    by_id = {d["id"]: d for d in donors}
+    did = st.selectbox("Giver", list(by_id), format_func=lambda i: by_id[i]["name"], key="giver")
+    all_causes = sorted(
+        {n["cause"] for n in nonprofits}
+        | {c for d in donors for c in d["policy"]["causes"] + d["policy"]["open_to_causes"]}
+    )
+
+    st.header("Mandate")
+    policy = mandate_editor(by_id[did], all_causes)
+    donor = {**by_id[did], "policy": policy}
+    pot_panel(did, policy)
+
+    st.header("Inbox")
+    demo_ask_panel(donor, nonprofits, registry)
+    show_flash()
+
+    nonprofits_by_id = {n["id"]: n for n in nonprofits}
+    inbox = build_inbox(did)
+    groups = [
+        ("paid", "Paid by your agent"),
+        ("needs_you", "Needs you"),
+        ("blocked", "Blocked"),
+    ]
+    for group, title in groups:
+        st.subheader(f"{title} ({len(inbox[group])})")
+        if not inbox[group]:
+            st.caption("Nothing here.")
+        for item in inbox[group]:
+            inbox_item(item, nonprofits_by_id, donor, group)
+    st.caption(f"Quiet declines: {inbox['declined']} (outside your mandate, not shown)")
+
+
+# --- ledger tab ------------------------------------------------------------------
+
+
+def ledger_tab() -> None:
+    active = "json"
+    note = (
+        f" ({os.environ['STORE']} is not built yet)"
+        if os.environ.get("STORE", "json") != "json"
+        else ""
+    )
+    st.markdown(f"**Active store:** `{active}` · `out/ledger.jsonl`{note}")
+
+    if st.button("Verify chain", key="verify-chain"):
+        if ledger.verify_chain():
+            st.success("Chain verified: every hash recomputes.")
+        else:
+            st.error("Chain broken: an entry was edited, removed or reordered.")
+
+    entries = ledger.entries()
+    if not entries:
+        st.info("The ledger is empty.")
+        return
+    columns = ["type", "timestamp", "ask_id", "donor_id", "nonprofit_id", "amount", "outcome"]
+    rows = [
+        {**{c: e.get(c, "") for c in columns}, "entry_hash": e["entry_hash"][:16]} for e in entries
+    ]
+    st.dataframe(rows, hide_index=True, width="stretch")
+    with st.expander("Raw entries"):
+        st.json(entries, expanded=False)
+
+
+# --- page --------------------------------------------------------------------------
+
+
+def main() -> None:
+    st.set_page_config(page_title="Hang", layout="wide")
+    sidebar()
+    donors = _load("donors.json")
+    prospects = _load("prospects.json")
+    nonprofits = _load("nonprofits.json")
+    registry = _load("registry.json")
+
+    nonprofit, giver, log = st.tabs(["Nonprofit", "Giver", "Ledger"])
+    with nonprofit:
+        nonprofit_tab(nonprofits, prospects)
+    with giver:
+        giver_tab(donors, nonprofits, registry)
+    with log:
+        ledger_tab()
+
+
+main()
