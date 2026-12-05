@@ -131,6 +131,8 @@ hang/
     test_server.py       # U1: web API drives cases A to H, plus nonprofit-route privacy
     test_naive_agent.py  # N3: before/after
     test_proofs.py       # P1
+    conftest.py          # offline guard: every test runs on the offline defaults
+    test_offline_guard.py
     test_web_signals.py  # S1
     test_store.py        # S2
     test_graph_memory.py # S3
@@ -529,6 +531,7 @@ The UI follows the Hang design exported from Claude Design (seven boards: sign i
 - `test_app` (stage 3, until U5): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
 - `test_server` (U1): drives the web API with FastAPI's TestClient, ledger in a temp dir: cases A, B (approved), B2, C, D, D2, F, G and H, Run my agent and Confirm, mandate edits (validated, never written to disk), proofs, the before/after attack, Verify chain, and a missing `GATE_SECRET`. Sign-up: a registered nonprofit comes out verified, a look-alike with an unknown EIN is blocked, refusals, a new giver's agent pays the new nonprofit alone, the new giver stays anonymous to nonprofits, and sign-ups survive a restart. A privacy test calls every `/api/nonprofit/*` route for every nonprofit and finds no giver name, giver id, mandate field or canary.
 - `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
+- Offline guard (`tests/conftest.py`, confirmed decision): before every test, force `LLM_MODE=mock`, `LIVE_SEARCH=off`, `STORE=json`, `PROSPECT_ENGINE=rules`, a test-only `GATE_SECRET` and `CACHING=false`; remove `ANTHROPIC_API_KEY`, `LLM_API_KEY` and `YDC_API_KEY`; point the ledger, receipts, profiles and sign-ups at a temp folder; clear the in-process caches. So `uv run --env-file .env pytest` never touches the live store, a paid API or `out/`. `MONGODB_URI` is kept for the real-MongoDB contract tests in `test_store`, which use their own `hang_test` database. `test_offline_guard` checks the guard.
 - `test_proofs` (P1): hash stored and logged; agents see the "not verified by the platform" note; proofs change no check, field or suggestion; uploads with agent instructions are refused.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
 - `test_store` (S2): contract tests against `JsonStore` always, against `MongoStore` with an in-memory fake client always, and against a real `MongoStore` (database `hang_test`) only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back; sign-ups are listed after the reference data, never touch `data/*.json`, and survive a reseed unless `--reset`.
