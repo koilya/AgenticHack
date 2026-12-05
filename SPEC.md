@@ -508,7 +508,7 @@ Times are effort estimates for two people in parallel.
 5. N2: describe anonymous matching in the pitch instead of showing it.
 6. Never cut: charity check, mandate screening, gate, the pay refusal, the ledger, and case C.
 
-**Sponsor stages:** start none until stage 3 works in the browser. Do at most two. Record the backup video on the offline defaults first.
+**Sponsor stages:** start none until stage 3 works in the browser. Do at most two. (Team decision, Dec 5: all three are built, S1 You.com, S2 MongoDB and S3 cognee, each behind its off switch.) Record the backup video on the offline defaults first.
 
 ## 11. Three-minute demo
 

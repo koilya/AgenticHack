@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
+from giving import web_signals
 from models import CheckResult, Finding
 
 PENALTIES = {
@@ -134,6 +135,13 @@ def check(nonprofit: dict, registry: list[dict]) -> CheckResult:
         pressure.append("urgent wording: " + ", ".join(repr(s) for s in urgent[:3]))
     if pressure:
         findings.append(_finding("PRESSURE", "; ".join(pressure)))
+
+    hits = web_signals.web_warnings(name)
+    if hits:
+        urls = ", ".join(h.url for h in hits[:3])
+        findings.append(
+            _finding("WEB_WARNINGS", f"web search found scam or fraud warnings: {urls}")
+        )
 
     score = max(0, 100 - sum(f.penalty for f in findings))
     if any(f.code in FORCES_BLOCK for f in findings):

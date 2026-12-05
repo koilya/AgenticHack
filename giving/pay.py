@@ -6,11 +6,10 @@ decision only once. Writes a receipt file and a `payment` ledger entry.
 
 from __future__ import annotations
 
-import json
 import uuid
 from pathlib import Path
 
-from giving import gate, ledger
+from giving import gate, ledger, store
 from models import Decision
 
 RECEIPTS_DIR = Path(__file__).resolve().parent.parent / "out" / "receipts"
@@ -42,7 +41,6 @@ def pay(decision: Decision, nonprofit: dict) -> dict:
         "timestamp": ledger.now(),
         "mock": True,
     }
-    RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    (RECEIPTS_DIR / f"{receipt['receipt_id']}.json").write_text(json.dumps(receipt, indent=2))
+    store.get_store(receipts_dir=RECEIPTS_DIR).save_receipt(receipt)
     ledger.append({"type": "payment", **receipt})
     return receipt

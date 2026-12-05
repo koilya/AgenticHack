@@ -7,6 +7,9 @@ drops any reason that does not.
 
 from __future__ import annotations
 
+import os
+
+from giving import graph_memory
 from models import Prospect, Reason
 
 WEIGHTS = {"gift": 3, "board_seat": 2, "statement": 1}
@@ -24,6 +27,16 @@ def validate_reasons(reasons: list[Reason], prospect: dict) -> list[Reason]:
 
 
 def find_prospects(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
+    if os.environ.get("PROSPECT_ENGINE", "rules").strip().lower() == "cognee":
+        hits = graph_memory.find_related(nonprofit)
+        candidates = {h.prospect_id for h in hits}
+        ranked = _rank(nonprofit, [p for p in prospects if p["id"] in candidates])
+        if ranked:
+            return ranked
+    return _rank(nonprofit, prospects)
+
+
+def _rank(nonprofit: dict, prospects: list[dict]) -> list[Prospect]:
     cause = nonprofit["cause"]
     ranked: list[Prospect] = []
     for prospect in prospects:
