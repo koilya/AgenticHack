@@ -80,6 +80,15 @@ These are off by default. Each one has a switch in `.env` and falls back to the 
 | `STORE=mongo` | MongoDB instead of JSON files (stage S2) | `uv sync --extra mongo` |
 | `PROSPECT_ENGINE=cognee` | Graph-based prospect matching (stage S3) | `uv sync --extra graph` |
 
+### You.com web warnings (`LIVE_SEARCH=on`)
+
+```sh
+uv sync --extra search
+# put YDC_API_KEY in .env and set LIVE_SEARCH=on
+```
+
+The charity check then searches for "<charity name> scam OR fraud warning". A result that names the charity next to words like scam, fraud or fake adds a `WEB_WARNINGS` finding. That can move a clean charity to *ask*, never to *block*. Any error or timeout means no finding.
+
 ### MongoDB (`STORE=mongo`)
 
 ```sh

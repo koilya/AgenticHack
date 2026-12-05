@@ -377,7 +377,8 @@ Start at 100 and subtract:
 - A hit counts only if the title or snippet contains the organisation's name **and** one of: `scam`, `fraud`, `fake`, `warning`, `impersonat`.
 - Any error, timeout or missing key returns `[]` silently.
 - `charity_check.check()` calls it once and, on hits, adds `WEB_WARNINGS` with up to 3 URLs.
-- Read the current You.com quickstart for the exact call and response shape before writing it.
+- Read the current You.com quickstart for the exact call and response shape before writing it. As built against `youdotcom` 3.7: `You(api_key_auth=..., timeout_ms=5000)`, `you.search(query=..., count=5, knowledge=None, extraction=None)` (the two `None`s keep the plain snippets response), results in `response.results.web`.
+- `WebHit` is defined in `web_signals.py`. Results are cached per organisation name for the life of the process, so the UI does not search on every rerun; failures are not cached.
 
 ### giving/store.py (stage S2)
 
