@@ -12,7 +12,13 @@ lives here. Routes are grouped by who sees them:
   nonprofit is checked like any other: verified only if its EIN and name match the
   registry. Sign-ups are saved through the store (out/signups/ with STORE=json).
 
-Mandate edits, the protection switch, chat history and demo results live in memory for
+POST /api/registry/{ein}/web-details (stage S5) suggests sign-up details from public web
+pages about a registered charity. It searches the registry's legal name, never typed text.
+
+/api/nonprofit/{id}/funders runs the S4 funder pipeline (giving/funders.py) in a
+background thread: POST starts it, GET reports its steps and result.
+
+Mandate edits, the protection switch, chat history, funder runs and demo results live in memory for
 as long as the server runs, like a Streamlit session did. data/*.json is never
 written. When web/dist exists (after `npm --prefix web run build`), the built frontend
 is served at /.
@@ -26,9 +32,11 @@ import base64
 import binascii
 import os
 import re
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -37,6 +45,7 @@ from pydantic import BaseModel, Field
 from giving import ask as ask_drafter
 from giving import (
     charity_check,
+    funders,
     gate,
     giver_agent,
     ledger,
@@ -46,7 +55,9 @@ from giving import (
     profile,
     proofs,
     prospect,
+    web_signals,
 )
+from giving import events as event_agent
 from giving.store import get_store
 from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
@@ -69,6 +80,31 @@ MANDATE_KEYS = (
     "match_opt_in",
 )
 PAYMENT_METHODS = ("card", "ach", "check", "wire", "gift_card", "crypto")
+# Causes a nonprofit can sign up under and a giver can pick (v2.5), on top of any cause a
+# listed nonprofit already has. Broad charity categories, loosely after the NTEE groups.
+CAUSES = (
+    "animals",
+    "arts_culture",
+    "civil_rights",
+    "community_development",
+    "disability",
+    "disaster_relief",
+    "education",
+    "environment",
+    "health",
+    "homelessness",
+    "housing",
+    "human_services",
+    "hunger",
+    "immigrants_refugees",
+    "international_aid",
+    "mental_health",
+    "science_research",
+    "seniors",
+    "veterans",
+    "workforce",
+    "youth",
+)
 EIN_FORMAT = r"^\d{2}-\d{7}$"
 # A new website cannot be dated offline, so a sign-up counts as a new domain until checked.
 SIGNUP_DOMAIN_AGE_DAYS = 0
@@ -92,6 +128,9 @@ class State:
     sent: dict[str, str] = field(default_factory=dict)  # "nid/handle" -> ask text
     attack: dict[str, dict] = field(default_factory=dict)  # "off" / "on" -> naive result
     last_run: dict[str, dict] = field(default_factory=dict)  # giver id -> agent summary
+    funder_runs: dict[str, dict] = field(default_factory=dict)  # nonprofit id -> S4 run
+    event_runs: dict[str, dict] = field(default_factory=dict)  # nonprofit id -> S6 run
+    run_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # --- request bodies ------------------------------------------------------------------
@@ -158,6 +197,11 @@ class GiverSignUp(BaseModel):
 
 class DemoAskBody(BaseModel):
     nonprofit_id: str
+
+
+class EventsBody(BaseModel):
+    scope: Literal["city", "country", "worldwide"]
+    place: str | None = Field(default=None, max_length=80)
 
 
 class AttackBody(BaseModel):
@@ -274,7 +318,8 @@ def create_app() -> FastAPI:
 
     def all_causes() -> list[str]:
         return sorted(
-            {n["cause"] for n in nonprofits()}
+            set(CAUSES)
+            | {n["cause"] for n in nonprofits()}
             | {c for d in donors() for c in d["policy"]["causes"] + d["policy"]["open_to_causes"]}
         )
 
@@ -314,8 +359,9 @@ def create_app() -> FastAPI:
 
     @app.get("/api/causes")
     def causes() -> list[str]:
-        """Causes listed by nonprofits. Never read from mandates: this route has no audience."""
-        return sorted({n["cause"] for n in nonprofits()})
+        """The platform's causes plus any a nonprofit lists. Never read from mandates: this
+        route has no audience."""
+        return sorted(set(CAUSES) | {n["cause"] for n in nonprofits()})
 
     @app.get("/api/registry/{ein}")
     def registry_lookup(ein: str) -> dict:
@@ -325,6 +371,27 @@ def create_app() -> FastAPI:
             raise HTTPException(404, f"EIN {ein} is not in the charity registry")
         taken = any(n["ein"] == entry["ein"] for n in nonprofits())
         return {**entry, "on_platform": taken}
+
+    @app.post("/api/registry/{ein}/web-details")
+    def web_details(ein: str) -> dict:
+        """Stage S5: sign-up suggestions from the web for a registered charity with no account.
+        Only the registry's legal name is searched. Suggestions are never verified."""
+        entry = next((r for r in registry() if r["ein"] == ein.strip()), None)
+        if entry is None:
+            raise HTTPException(404, f"EIN {ein} is not in the charity registry")
+        if any(n["ein"] == entry["ein"] for n in nonprofits()):
+            raise HTTPException(409, f"EIN {ein} already has an account on Hang")
+        if not live_search():
+            raise HTTPException(409, "Live search is off. Set LIVE_SEARCH=on to fill from the web.")
+        hits = web_signals.profile_hits(entry["legal_name"])
+        found, dropped = profile.web_details(entry["legal_name"], hits, causes())
+        return {
+            "legal_name": entry["legal_name"],
+            "searched": len(hits),
+            "fields": found,
+            "dropped": dropped,
+            "llm_live": os.environ.get("LLM_MODE", "mock").strip().lower() == "live",
+        }
 
     def refuse_instructions(texts: list[str]) -> None:
         if any(charity_check.find_instructions(t) for t in texts):
@@ -513,9 +580,151 @@ def create_app() -> FastAPI:
             "givers": givers_out,
         }
 
+    # --- nonprofit: funders found on the web (stage S4) -----------------------------------
+
+    def live_search() -> bool:
+        return os.environ.get("LIVE_SEARCH", "off").strip().lower() == "on"
+
+    def funder_json(run: funders.FunderRun) -> list[dict]:
+        by_id = {f["id"]: f for f in run.funders}
+        out = []
+        for rank, ranked in enumerate(run.ranked, start=1):
+            org = by_id[ranked.prospect_id]
+            records = {r["id"]: r for r in prospect.public_records(org)}
+            out.append(
+                {
+                    "rank": rank,
+                    "prospect_id": ranked.prospect_id,
+                    "name": org["name"],
+                    "kind": org["kind"],
+                    "url": org["url"],
+                    "score": ranked.score,
+                    "reasons": [
+                        {
+                            "text": r.text,
+                            "source_id": r.source_id,
+                            "source": records[r.source_id]["source"],
+                            "url": records[r.source_id]["url"],
+                        }
+                        for r in ranked.reasons
+                    ],
+                }
+            )
+        return out
+
+    def start_run(runs: dict[str, dict], nid: str, job, **meta) -> None:
+        """Runs job(progress) in a background thread, one run at a time per nonprofit.
+        Used by the S4 funder and S6 event agents; poll current_run for steps and result."""
+        with state.run_lock:
+            if (runs.get(nid) or {}).get("status") == "running":
+                return
+            runs[nid] = {"status": "running", "steps": [], "run": None, **meta}
+
+        def progress(steps: list[dict]) -> None:
+            with state.run_lock:
+                runs[nid]["steps"] = steps
+
+        def work() -> None:
+            try:
+                run = job(progress)
+                update = {"status": "done", "run": run, "steps": run.steps}
+            except Exception as exc:  # noqa: BLE001 - shown on screen, the server keeps going
+                update = {"status": "failed", "error": f"The search stopped: {type(exc).__name__}"}
+            with state.run_lock:
+                runs[nid].update(update)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def current_run(runs: dict[str, dict], nid: str) -> dict:
+        with state.run_lock:
+            return dict(runs.get(nid) or {})
+
+    def profile_location(nonprofit: dict) -> str | None:
+        location = get_profile(nonprofit).fields.get("location")
+        return location.value if location else None
+
+    def funder_view(nid: str) -> dict:
+        current = current_run(state.funder_runs, nid)
+        run = current.get("run")
+        status = current.get("status") or ("idle" if live_search() else "off")
+        return {
+            "status": status,
+            "live_search": live_search(),
+            "steps": current.get("steps", []),
+            "engine": run.engine if run else None,
+            "funders": funder_json(run) if run else [],
+            "error": current.get("error"),
+        }
+
+    @app.get("/api/nonprofit/{nid}/funders")
+    def get_funders(nid: str) -> dict:
+        find_nonprofit(nid)
+        return funder_view(nid)
+
+    @app.post("/api/nonprofit/{nid}/funders")
+    def find_funders(nid: str) -> dict:
+        """Starts the S4 pipeline in the background; poll GET for its steps and result."""
+        nonprofit = find_nonprofit(nid)
+        if not live_search():
+            raise HTTPException(409, "Live search is off. Set LIVE_SEARCH=on to find funders.")
+        location = profile_location(nonprofit)
+        start_run(
+            state.funder_runs,
+            nid,
+            lambda progress: funders.run(nonprofit, location, progress),
+        )
+        return funder_view(nid)
+
+    # --- nonprofit: events agent (stage S6) ------------------------------------------------
+
+    def events_view(nonprofit: dict) -> dict:
+        current = current_run(state.event_runs, nonprofit["id"])
+        run = current.get("run")
+        return {
+            "status": current.get("status") or ("idle" if live_search() else "off"),
+            "live_search": live_search(),
+            "defaults": event_agent.default_places(profile_location(nonprofit)),
+            "scope": current.get("scope"),
+            "place": current.get("place"),
+            "steps": current.get("steps", []),
+            "events": [
+                {"rank": rank, **event}
+                for rank, event in enumerate(run.events if run else [], start=1)
+            ],
+            "error": current.get("error"),
+        }
+
+    @app.get("/api/nonprofit/{nid}/events")
+    def get_events(nid: str) -> dict:
+        return events_view(find_nonprofit(nid))
+
+    @app.post("/api/nonprofit/{nid}/events")
+    def find_events(nid: str, body: EventsBody) -> dict:
+        """Starts the S6 pipeline in the background; poll GET for its steps and result."""
+        nonprofit = find_nonprofit(nid)
+        if not live_search():
+            raise HTTPException(409, "Live search is off. Set LIVE_SEARCH=on to find events.")
+        place = None if body.scope == "worldwide" else (body.place or "").strip()
+        if place is not None and not event_agent.valid_place(place):
+            raise HTTPException(400, "Type a place name, like Paradise, California.")
+        funder_run = current_run(state.funder_runs, nid).get("run")
+        funder_names = [f["name"] for f in funder_run.funders] if funder_run else []
+        start_run(
+            state.event_runs,
+            nid,
+            lambda progress: event_agent.run(nonprofit, body.scope, place, funder_names, progress),
+            scope=body.scope,
+            place=place,
+        )
+        return events_view(nonprofit)
+
     @app.post("/api/nonprofit/{nid}/prospects/{pid}/draft")
     def draft(nid: str, pid: str) -> dict:
         nonprofit = find_nonprofit(nid)
+        run = current_run(state.funder_runs, nid).get("run")
+        for ranked in run.ranked if run else []:
+            if ranked.prospect_id == pid:
+                return {"text": ask_drafter.draft_ask(nonprofit, ranked).text}
         for _, ranked in ranked_prospects(nonprofit):
             if ranked.prospect_id == pid:
                 return {"text": ask_drafter.draft_ask(nonprofit, ranked).text}

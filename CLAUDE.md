@@ -15,7 +15,7 @@ When the spec is ambiguous or seems wrong, stop and ask. Say what the spec says,
 
 ## How work is split
 
-- Two people work in parallel on separate branches (SPEC.md section 12). Gate person: `charity_check, policy, gate, ledger, pay, naive_agent, giver_agent, web_signals, store`. Outreach person: `prospect, ask, llm, profile, matchmaker, proofs, graph_memory`.
+- Two people work in parallel on separate branches (SPEC.md section 12). Gate person: `charity_check, policy, gate, ledger, pay, naive_agent, giver_agent, web_signals, store`. Outreach person: `prospect, ask, llm, profile, matchmaker, proofs, graph_memory, funders, events`.
 - `models.py` and `data/*.json` are a shared contract. If a change to either seems necessary, flag it to the user, and do not make it as a side effect of other work.
 - Do one stage per request. Stop when that stage's "done when" condition is met and its tests pass.
 

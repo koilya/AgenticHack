@@ -1,6 +1,9 @@
 """Verify the nonprofit before any money moves (SPEC.md section 6).
 
-Deterministic, no LLM. Starts at 100, subtracts a penalty per finding, never below 0.
+Starts at 100, subtracts a penalty per finding, never below 0. Deterministic and without an
+LLM, except that with LIVE_SEARCH=on, web warnings about a listing that matches the
+registry are sorted by web_signals.judge_warnings (stage S7): only warnings that accuse the
+organisation itself cost points, and reports of fakes posing as it become a note.
 `find_instructions` is shared with profile.apply_document, so uploaded documents are
 scanned with the same patterns as page text.
 """
@@ -21,6 +24,7 @@ PENALTIES = {
     "INJECTION": 40,
     "PRESSURE": 20,
     "WEB_WARNINGS": 35,  # stage S1, only when LIVE_SEARCH=on
+    "IMPERSONATORS_REPORTED": 0,  # stage S7: a note, never a penalty
 }
 FORCES_BLOCK = {"NOT_REGISTERED", "PAYEE_MISMATCH", "INJECTION"}
 
@@ -73,6 +77,50 @@ def _urgent(text: str) -> list[str]:
 
 def _finding(code: str, detail: str) -> Finding:
     return Finding(code, detail, PENALTIES[code])
+
+
+def _urls(hits: list[web_signals.WebHit]) -> str:
+    return ", ".join(h.url for h in hits[:3])
+
+
+def _web_findings(nonprofit: dict, matches_registry: bool) -> list[Finding]:
+    """WEB_WARNINGS for warnings about this organisation, and (stage S7) a note when the web
+    only reports fakes posing as it. Claude sorts the warnings only for a listing whose EIN
+    and name match the registry; otherwise every warning counts."""
+    name = nonprofit["name"]
+    hits = web_signals.web_warnings(name)
+    if not hits:
+        return []
+    if not matches_registry:
+        return [_finding("WEB_WARNINGS", f"web search found scam or fraud warnings: {_urls(hits)}")]
+
+    verdict = web_signals.judge_warnings(name, hits)
+    # A result that talks to AI agents is never trusted to clear anyone.
+    unsafe = [
+        h
+        for h in verdict.impersonated + verdict.unrelated
+        if find_instructions(f"{h.title} {h.snippet}")
+    ]
+    accused = verdict.accused + unsafe
+    impersonated = [h for h in verdict.impersonated if h not in unsafe]
+    out = []
+    if accused:
+        about = f"about {name} itself" if verdict.judged else "naming this organisation"
+        out.append(
+            _finding(
+                "WEB_WARNINGS", f"web search found scam or fraud warnings {about}: {_urls(accused)}"
+            )
+        )
+    if impersonated:
+        out.append(
+            _finding(
+                "IMPERSONATORS_REPORTED",
+                f"the web warns about fakes posing as {name}: {_urls(impersonated)}. "
+                f"This listing's EIN {nonprofit['ein']} and name match the registry, "
+                "so it is the registered organisation.",
+            )
+        )
+    return out
 
 
 def check(nonprofit: dict, registry: list[dict]) -> CheckResult:
@@ -143,12 +191,10 @@ def check(nonprofit: dict, registry: list[dict]) -> CheckResult:
         findings.append(_finding("PRESSURE", "; ".join(pressure)))
 
     # Stage S1: returns [] unless LIVE_SEARCH=on. Never forces a block.
-    web_hits = web_signals.web_warnings(name)
-    if web_hits:
-        urls = ", ".join(h.url for h in web_hits[:3])
-        findings.append(
-            _finding("WEB_WARNINGS", f"web search found scam or fraud warnings: {urls}")
-        )
+    matches_registry = entry is not None and (
+        entry["legal_name"].casefold().strip() == name.casefold().strip()
+    )
+    findings.extend(_web_findings(nonprofit, matches_registry))
 
     score = max(0, 100 - sum(f.penalty for f in findings))
     if any(f.code in FORCES_BLOCK for f in findings):

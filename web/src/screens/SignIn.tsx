@@ -1,7 +1,7 @@
 // Sign in (design board "0 · Sign in"): a role picker. There is no authentication in this
 // demo, so the email and password form from the design is left out on purpose. New accounts
 // come from the sign-up screens (screens/SignUp.tsx).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Giver, type Mandate, type Nonprofit } from "../api";
 import { Icon, Logo } from "../icons";
 import { href } from "../route";
@@ -13,7 +13,20 @@ function giverNote(m: Mandate): string {
   return `${causes.charAt(0).toUpperCase()}${causes.slice(1)} · ${agent}${m.match_opt_in ? "" : " · hidden from nonprofits"}`;
 }
 
-export function SignIn({ givers, nonprofits }: { givers: Giver[]; nonprofits: Nonprofit[] }) {
+// The demo starts from one account per role: the wildfire fund of cases A and C, and the giver
+// whose agent runs cases A, B and D2 (SPEC.md section 11). Every other account, sign-ups
+// included, stays in the data and in the account menu at the top right.
+const DEMO_NONPROFIT = "n1";
+const DEMO_GIVER = "d1";
+
+function featured<T extends { id: string }>(all: T[], id: string): T[] {
+  const hit = all.find((a) => a.id === id) ?? all[0];
+  return hit ? [hit] : [];
+}
+
+export function SignIn({ givers: allGivers, nonprofits: allNonprofits }: { givers: Giver[]; nonprofits: Nonprofit[] }) {
+  const givers = useMemo(() => featured(allGivers, DEMO_GIVER), [allGivers]);
+  const nonprofits = useMemo(() => featured(allNonprofits, DEMO_NONPROFIT), [allNonprofits]);
   const [role, setRole] = useState<"np" | "giver">("np");
   const [notes, setNotes] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -77,7 +90,8 @@ export function SignIn({ givers, nonprofits }: { givers: Giver[]; nonprofits: No
           </ul>
         </div>
         <p style={{ margin: 0, fontSize: 14, color: "#5C5245" }}>
-          Hackathon demo. All people, charities and money are invented.
+          Hackathon demo. The nonprofits are real charities, apart from two fakes. Givers and prospects are invented,
+          and no money moves.
         </p>
       </section>
 

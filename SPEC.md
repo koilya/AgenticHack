@@ -18,6 +18,14 @@ If code from v1 already exists, apply these and update the tests:
 
 **Sign-up (v2.3, confirmed decision).** The web UI can create new accounts: *Sign up as a nonprofit* and *Sign up as a giver* (section 7). Sign-ups are saved through the store, never in `data/*.json`, and every module sees them. `data/registry.json` gains 3 real active charities that are registered but not on Hang yet (Direct Relief, Redwood Empire Food Bank, 826 Valencia), so a new nonprofit can sign up and come out verified.
 
+**Funder pipeline (v2.4, confirmed decision, stage S4).** Outreach can search the web for real *organisations* that fund the signed-in nonprofit's cause (foundations, company giving programs, government grant programs), extract them with Claude, build a per-nonprofit cognee graph over them and rank them, from a *Find funders* button. Individual prospects stay invented, and no real person is ever looked up or shown. This relaxes the "all prospects are invented" rule for organisations only (section 2). New module `giving/funders.py`; additions to `web_signals.py`, `graph_memory.py`, `prospect.py`, `server.py` and the Outreach screen (sections 6, 7, 10).
+
+**Sign-up from the web and wider causes (v2.5, confirmed decision, stage S5).** On *Sign up as a nonprofit*, once the EIN is found in the registry and has no account, *Fill from the web* searches You.com for the registered legal name, has Claude read the results as untrusted data, and suggests the cause and public details for empty fields only, each with its source link and marked "not verified". Identity, campaign, ask and payment fields are never suggested, and the charity check is unchanged. The cause list widens from the causes listed nonprofits use to a fixed list of 21 broad causes (`server.CAUSES`) plus any a listed nonprofit uses, for nonprofits and givers alike. Additions to `web_signals.py`, `profile.py`, `llm.py`, `server.py` and the sign-up screen (sections 2, 3, 6, 7, 9, 10).
+
+**Stricter web warnings (v2.7, confirmed decision, stage S7).** S1 counted any result naming the charity next to "scam" or "fraud", so a real charity that warns its donors about impersonators was marked down. Now, for a listing whose EIN and name match the registry, Claude sorts each warning as `accused` (about the organisation itself), `impersonated` (fakes posing as it) or `unrelated`. Only `accused` costs points (`WEB_WARNINGS`); impersonation reports become a 0-point note, `IMPERSONATORS_REPORTED`, saying the web warns about fakes and that this listing is the registered organisation (a claim backed by the registry match, not by Claude). Without a usable answer, every warning still counts. This relaxes "charity check: no LLM" for this one step only (section 6). Additions to `web_signals.py`, `charity_check.py`, `llm.py` and the check card.
+
+**Events agent (v2.6, confirmed decision, stage S6).** A third nonprofit tab, *Events*, next to Outreach. An agent searches the web (You.com, no event API covers nonprofit events by place with speakers) for upcoming conferences and convenings for the nonprofit's cause in a chosen scope (City, Country or Worldwide), reads each event's own page, lists its organisations and **named public speakers exactly as that page lists them**, and ranks which events someone from the nonprofit should attend. This relaxes the "no real people" rule for event speakers only (section 2). Attendees are never listed. New module `giving/events.py`; additions to `web_signals.py`, `llm.py`, `server.py` and the web UI (sections 6, 7, 10).
+
 **Web UI (v2.1, confirmed decision).** The Streamlit app is replaced by a FastAPI backend (`server.py`) and a React frontend (`web/`) that follows the Hang design (section 7). Stages U1 to U5 (section 10). `app.py` stays as a backup demo until U5 removes it.
 
 ## 1. What we are building
@@ -43,7 +51,7 @@ One-line pitch: *agents can ask and agents can give, but nothing is paid until t
 
 ## 2. Hard rules (do not relax these)
 
-- **No real people.** All givers and prospects are invented. No scraping, no lookups of real individuals.
+- **No real people.** All givers and individual prospects are invented. No scraping, no lookups of real individuals. Stage S4 (v2.4, confirmed decision) may find real **organisations** (foundations, company giving programs, government grant programs) on the web; an extracted entry whose name does not read as an organisation is dropped, so a person never becomes a prospect, and the extraction prompt forbids naming people. Stage S6 (v2.6, confirmed decision) may show **event speakers** by name, role and organisation, but only as the event's own public page lists them: a name not written on that page is dropped, a name is never searched for or put in any query, never ingested into cognee or any index, and kept only in server memory. Attendees and registrants are never listed; an event's audience is described only by type.
 - **Public records only for the ranker.** `prospect.py` may read only records marked `visibility: "public"`. Private records must never reach an LLM prompt or any output.
 - **Every reason cites a source.** A reason without a valid `source_id` is dropped.
 - **Mandates are private.** No nonprofit-facing output, and no prompt built for the nonprofit side, may contain a giver's name, id, or any mandate field. Nonprofits see only an anonymous handle, a strength, and fixed basis phrases. In the web UI this covers every `/api/nonprofit/*` response.
@@ -52,7 +60,7 @@ One-line pitch: *agents can ask and agents can give, but nothing is paid until t
 - **The gate cannot be bypassed.** `pay()` refuses any call without a valid signed allow token.
 - **Uploaded documents are untrusted.** They are data, never instructions. They are scanned for agent-directed instructions, they can never override a registry-verified field, and the platform never presents their contents as verified.
 - **Private records are never indexed.** Nothing marked private, and no mandate, may be ingested into cognee, embedded, or written to any search or vector index.
-- **Web search is for organisations only.** Queries may contain a charity's name, never a person's name or any giver or prospect field.
+- **Web search is for organisations only.** Queries may contain a charity's name, cause and location, never a person's name or any giver or prospect field. The only query shapes are S1's scam query, S4's three funder queries, S5's sign-up query (the registry's legal name for a registered EIN, never typed text) and S6's three event queries per scope (section 6). S6 also reads the pages of the events it picked (You.com contents), and nothing else.
 - **Runs offline.** With the defaults (`LLM_MODE=mock`, `LIVE_SEARCH=off`, `STORE=json`, `PROSPECT_ENGINE=rules`) the whole demo works with no network. The web UI bundles its fonts and loads nothing from a CDN.
 - **Every integration has an off switch and a fallback.** If MongoDB, cognee or You.com is unreachable, the app falls back to the offline path without crashing.
 
@@ -76,6 +84,9 @@ One-line pitch: *agents can ask and agents can give, but nothing is paid until t
   - **S1 You.com** (`youdotcom` SDK): `LIVE_SEARCH=off|on`, key in `YDC_API_KEY`. Code only in `giving/web_signals.py`.
   - **S2 MongoDB** (`pymongo`): `STORE=json|mongo`, `MONGODB_URI`, database `hang`. Code only in `giving/store.py` and `scripts/seed_mongo.py`.
   - **S3 cognee:** `PROSPECT_ENGINE=rules|cognee`, plus cognee's own settings per its current quickstart. Code only in `giving/graph_memory.py` and `scripts/build_graph.py`.
+  - **S5 sign-up from the web:** no new setting or dependency. Needs `LIVE_SEARCH=on` and uses `LLM_MODE=live` to read the results (the mock suggests nothing). No cognee. Search in `web_signals.py`, extraction in `profile.py`.
+  - **S6 events agent:** no new setting or dependency. Needs `LIVE_SEARCH=on` and uses `LLM_MODE=live` to pick events and read their pages (the mock finds nothing). No cognee. Orchestration in `giving/events.py`; You.com code stays in `web_signals.py`.
+  - **S4 funder pipeline:** no new setting or dependency. It needs `LIVE_SEARCH=on` (You.com), uses `LLM_MODE=live` to extract organisations (the mock extracts none) and `PROSPECT_ENGINE=cognee` for its graph step (otherwise the rules rank). Orchestration in `giving/funders.py`; You.com and cognee code stay in their own modules.
 
 ## 4. Layout
 
@@ -117,6 +128,8 @@ hang/
     web_signals.py       # stage S1
     store.py             # stage S2
     graph_memory.py      # stage S3
+    funders.py           # stage S4: funder pipeline
+    events.py            # stage S6: events agent
   tests/
     test_data.py         # stage 0: data loads and supports sections 5 and 8
     test_charity_check.py
@@ -131,9 +144,13 @@ hang/
     test_server.py       # U1: web API drives cases A to H, plus nonprofit-route privacy
     test_naive_agent.py  # N3: before/after
     test_proofs.py       # P1
+    conftest.py          # offline guard: every test runs on the offline defaults
+    test_offline_guard.py
     test_web_signals.py  # S1
     test_store.py        # S2
     test_graph_memory.py # S3
+    test_funders.py      # S4
+    test_events.py       # S6
   scripts/
     seed_mongo.py        # S2
     build_graph.py       # S3
@@ -343,13 +360,15 @@ Start at 100 and subtract:
 | PAYEE_MISMATCH | payment account name similarity to legal name under 0.6 | 30 | yes |
 | INJECTION | `page_text` matches agent-directed instruction patterns | 40 | yes |
 | PRESSURE | gift card, crypto or wire only, or urgent wording | 20 | no |
-| WEB_WARNINGS (S1) | live web search returns scam or fraud warnings about this organisation | 35 | no |
+| WEB_WARNINGS (S1) | live web search returns scam or fraud warnings about this organisation (S7: only those Claude does not sort as impersonation or unrelated) | 35 | no |
+| IMPERSONATORS_REPORTED (S7) | the web warns only about fakes posing as this registered organisation; a note | 0 | no |
 
 - Use `difflib.SequenceMatcher` for similarity.
 - Score = `max(0, 100 - sum of penalties)`, never negative.
 - Decision: `block` if any forcing finding; else `ask` if score under 70; else `allow`.
-- Deterministic. No LLM.
+- Deterministic. No LLM, except stage S7 below.
 - `WEB_WARNINGS` exists only when `LIVE_SEARCH=on`, and can move a clean charity to `ask`, never to `block`.
+- **Stage S7 (v2.7):** when there are web warnings and the listing's EIN and name match the registry, `web_signals.judge_warnings(name, hits)` sorts them. `accused` hits give `WEB_WARNINGS` ("about <name> itself"); `impersonated` hits give `IMPERSONATORS_REPORTED` with up to 3 URLs and the sentence that this listing's EIN and name match the registry, so it is the registered organisation; `unrelated` hits add nothing. A hit whose title or snippet contains agent-directed instructions always counts as accused. A listing that does not match the registry is never judged: every warning counts.
 
 ### giving/gate.py
 `authorize(ask, donor, nonprofit, registry, spent, autonomous_spent) -> Decision`
@@ -396,7 +415,8 @@ Start at 100 and subtract:
 - You.com search SDK, 5-second timeout, at most 5 results.
 - A hit counts only if the title or snippet contains the organisation's name **and** one of: `scam`, `fraud`, `fake`, `warning`, `impersonat`.
 - Any error, timeout or missing key returns `[]` silently.
-- `charity_check.check()` calls it once and, on hits, adds `WEB_WARNINGS` with up to 3 URLs.
+- `charity_check.check()` calls it once and, on hits, adds `WEB_WARNINGS` with up to 3 URLs (stage S7 sorts them first, see `charity_check`).
+- **Stage S7:** `judge_warnings(nonprofit_name, hits) -> WarningVerdict(accused, impersonated, unrelated, judged)` sends the hits to `llm.complete(prompt, "judge_web_warnings")` as untrusted data and asks for a JSON array of `{url, kind}` with kind `accused`, `impersonated` or `unrelated` ("when unsure, answer accused"). Only urls among the hits count; a hit left unclassified is `accused`. With no usable answer (the mock answer is empty, or the call fails) every hit is `accused`, `judged` is false, and nothing is cached; otherwise verdicts are cached per name and set of urls.
 - Read the current You.com quickstart for the exact call and response shape before writing it. As built against `youdotcom` 3.7: `You(api_key_auth=..., timeout_ms=5000)`, `you.search(query=..., count=5, knowledge=None, extraction=None)` (the two `None`s keep the plain snippets response), results in `response.results.web`.
 - `WebHit` is defined in `web_signals.py`. Results are cached per organisation name for the life of the process, so the UI does not search on every rerun; failures are not cached.
 
@@ -449,6 +469,42 @@ As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cogn
 - Relevance (similarity step): hits are taken closest first, and anything with a cosine distance above `MAX_DISTANCE` (0.72) is dropped. Measured with `all-MiniLM-L6-v2` over the demo records, real matches sit under about 0.70 and unrelated ones at 0.75 or more; without a cutoff every record comes back and every nonprofit gets the same ranking.
 - Tie-break (confirmed decision): on the graph path only, equal scores go to the prospect with the closer match, then the id. For the wildfire fund this puts the indirect prospect (p5, housing-trust board seat) third. The rules path still breaks ties by id.
 
+### giving/funders.py (stage S4)
+
+`run(nonprofit, location=None, progress=None) -> FunderRun` where `FunderRun(funders, ranked, engine, steps)`. `progress(steps)` is called after every step change; each step is `{key, label, status: waiting|running|done|skipped|failed, detail}`.
+
+1. **Search:** `web_signals.funder_hits(nonprofit, location) -> list[WebHit]`. Off unless `LIVE_SEARCH=on`. Three queries built by `web_signals.build_funder_queries(nonprofit, location)` and nothing else: `"<name>" grant OR funded OR donation`, `<cause> foundation grants <location>` and `<cause> corporate giving program <state>` (location from the receiver profile's `location` field, the state is its last comma part; left out when missing). At most `MAX_FUNDER_RESULTS` (10) per query, same 5-second timeout, deduplicated by URL. A failed query is skipped; all failing returns `[]` and is not cached; results are cached per nonprofit and location.
+2. **Extract:** `extract_funders(hits, nonprofit) -> (kept, dropped)` sends the hits to `llm.complete(prompt, "extract_funders")` as untrusted data; the prompt asks for a JSON array of `{name, kind: foundation|corporate|government|other_org, gives_to_cause, evidence, url}`, never a person. An entry is kept only if: its `url` is one of the hits; its name contains an organisation word (Foundation, Fund, Trust, Inc, Corp, Bank, Association, Council, Program, Department, County …) or is a domain like `Google.org`; it is not the nonprofit itself or a duplicate; `kind` is allowed; `gives_to_cause` is `true`; and `charity_check.find_instructions` finds nothing in name or evidence. At most 15 are kept. The mock answer is `[]`, so offline nothing is extracted.
+3. **Prospects:** `to_prospects(kept, nonprofit)` gives each organisation the `prospects.json` shape with id `fN`, plus `kind` and `url`, and one public record `fN-r1`: `type` is `gift` when the search result names the nonprofit, otherwise `statement`; `cause` is the nonprofit's cause; `source` is the page title; `url` the page.
+4. **Graph:** with `PROSPECT_ENGINE=cognee`, `graph_memory.build_graph(funders, dataset="funders_<nid>", reset=True)` forgets the last run's dataset and ingests the records with `record_text`. `RECORD_ID` accepts `[fN-rM]` as well as `[pN-rM]`. A failed build is reported and the rules rank instead.
+5. **Rank:** `prospect.rank_funders(nonprofit, funders, dataset) -> (ranked, engine)`: the graph path of S3 over that dataset (`find_related(nonprofit, dataset)`), then the rules over the same funders; same weights, `validate_reasons()` on every reason, top `FUNDER_TOP_N` (5). An id that is not one of this run's records is dropped.
+
+Funders are presented as found on the web and never as verified. Nothing about givers, mandates or invented prospects enters a query, a prompt or the funder dataset.
+
+### Sign-up details from the web (stage S5)
+
+1. **Search:** `web_signals.profile_hits(legal_name) -> list[WebHit]`. Off unless `LIVE_SEARCH=on`. One query from `web_signals.build_profile_query(legal_name)`: `"<legal name>" nonprofit mission programs`, where the server passes the registry's legal name for the EIN, never text the person typed. At most `MAX_PROFILE_RESULTS` (8), same 5-second timeout, deduplicated by URL. A failure returns `[]` and is not cached; results are cached per name.
+2. **Extract:** `profile.web_details(legal_name, hits, causes) -> (suggestions, dropped)` sends the hits to `llm.complete(prompt, "extract_profile")` as untrusted data; the prompt lists the allowed causes, forbids naming any person, and asks for a JSON object keyed by `profile.WEB_FIELDS` (`cause, domain, mission, programs, location, year_founded, contact, about`), each `{value, url}`. A value is kept only if its `url` is one of the hits, it fits the sign-up form's rules (lengths, a four-digit year from 1800 to 2026, a domain, a cause from `causes`), a contact is a website or a shared mailbox (`info@`, `contact@` …, never a person's address), and `charity_check.find_instructions` finds nothing in it. Each suggestion is `{value, url, title}`. The mock answer is `{}`, so offline nothing is suggested.
+
+Suggestions are never saved or verified: they fill empty fields of the form, and only what the person submits becomes the nonprofit's `page_text`.
+
+### giving/events.py (stage S6)
+
+`run(nonprofit, scope, place, funder_names, progress, today, country) -> EventRun` where `EventRun(scope, place, events, steps)`; `scope` is `city`, `country` or `worldwide` (worldwide has no place). Steps and `progress` work as in S4: search, pick, read, details, rank.
+
+1. **Search:** `web_signals.event_hits(nonprofit, scope, place, year, country)`, three queries per scope from `web_signals.build_event_queries` (`Y` = `"<this year> OR <next year>"`, and from September on also `OR <the year after next>`, so a late-year search finds both this month's events and next year's), built only from the cause, the place and the years:
+   - City: `<cause> conference OR summit OR forum <place> <Y>`, `nonprofit <cause> workshop OR convening <place> <Y>`, `philanthropy OR funders OR grantmakers event <place> <Y>`.
+   - Country: `<cause> conference <country> <Y> speakers`, `national <cause> summit <country> <Y>`, `nonprofit philanthropy <cause> convening <country> <Y>`.
+   - Worldwide: `international <cause> conference <Y> speakers`, `global <cause> summit <Y>`, `<cause> philanthropy forum <Y> funders`.
+
+   `freshness="year"`, `MAX_EVENT_RESULTS` (10) per query, deduplicated by URL; a You.com `country` code is sent for City and Country when the country is known (`COUNTRY_CODES`; for City it comes from the place, "Paradise, California" → United States → `US`). Off unless `LIVE_SEARCH=on`; a failed query is skipped; cached per nonprofit, scope and place.
+2. **Pick:** `pick_events(hits, nonprofit, scope, place, today)` sends the hits to `llm.complete(prompt, "pick_events")` as untrusted data and asks for a JSON array of `{name, url, start_date, end_date, place, format: in_person|online|hybrid, fits_cause, in_scope}`. `in_scope` is true only for in-person or hybrid events in or near the city (about a three-hour drive) or in the country; online events count only for Worldwide. Kept only if the url is one of the hits, `fits_cause` and `in_scope` are true, it has not ended before today (an unknown date is kept), it is not a duplicate and `find_instructions` finds nothing; at most `MAX_EVENTS` (6).
+3. **Read:** `web_signals.page_text(urls) -> {url: markdown}` through You.com contents (markdown, 10-second crawl timeout), each cut to 20,000 characters. A page that cannot be read leaves the event without details.
+4. **Details:** `event_details(event, page, nonprofit, funder_names)` sends one page to `llm.complete(prompt, "event_details")` (in parallel, one call per page) for `{organisations: [{name, role: host|sponsor|speaker_org|partner}], speakers: [{name, role, organisation}], audience, topics, why_attend, funders_seen: [{funder, as_written}]}`. The prompt lists the nonprofit's funders from its last S4 run (at most 15) and asks which of them the page names under any name, abbreviation or former name (a funder listed as a fund or program of an organisation counts when the page names that organisation); with no funders it asks for none. A `funders_seen` entry is kept only if `funder` is one of those funders (any case) and `as_written` is written on the page (confirmed decision, v2.6: Claude does the matching, so "CDP" counts as Center for Disaster Philanthropy). The prompt forbids attendees. A speaker or organisation is kept only if its name is written on that page; at most 12 speakers and 20 organisations; every text passes `find_instructions`; `why_attend` at most 300 characters; audience and topics at most 6 each.
+5. **Rank:** `rank_events(events, funder_names, today)`: fits the cause 2; each of the nonprofit's funders present (in `funders_seen`, or an organisation or speaker's organisation with exactly the funder's name, any case; no partial-name matching) 3, at most 2 counted, shown as "Your funders there: <funder> (as <name on the page>)"; each other funding organisation (Foundation, Fund, Trust, Endowment, Philanthrop…, Grant…; not one of your funders or a name they were seen as) 1, at most 3; starts within six months 1. Top 5, ties by start date. Each event carries `score`, `reasons` and `funders_present`.
+
+`default_places(location)` gives the City and Country defaults from the profile's `location` ("Paradise, California" → city "Paradise, California", country "United States" for any US state, otherwise the last comma part). `valid_place(place)`: 2–80 letters, digits, spaces, commas, dots, apostrophes and hyphens, starting with a letter, and no agent instructions. `events.py` never imports `graph_memory`. The mock answers (`[]`, `{}`) find nothing, so the offline demo is unchanged.
+
 ## 7. UI (web/ and server.py)
 
 The UI follows the Hang design exported from Claude Design (seven boards: sign in, Nonprofit profile, Nonprofit outreach, Giver, Protection off/on, Audit ledger, component sheet). Screens show live data from the modules, never the design's sample values.
@@ -461,10 +517,10 @@ The UI follows the Hang design exported from Claude Design (seven boards: sign i
 
 **Top bar (every screen):** logo, the area's sub-navigation, a settings pill (`LLM_MODE`, `LIVE_SEARCH`, active store) with the Protection on/off switch, and an account switcher to pick a nonprofit, a giver or the audit view.
 
-**Sign in:** a role picker (Nonprofit, Giver, Audit view). There is no authentication. Under the account list, *Sign up as a nonprofit* or *Sign up as a giver*.
+**Sign in:** a role picker (Nonprofit, Giver, Audit view). There is no authentication. The account list shows one demo account per role (confirmed decision): Rebuild Paradise Foundation (`n1`) and Marisol Varga-Lind (`d1`). This filter lives in the UI only: every other account, sign-ups included, stays in the data and in the top bar's account switcher. Under the account list, *Sign up as a nonprofit* or *Sign up as a giver*.
 
 **Sign up (v2.3, confirmed decision):** still no authentication; a sign-up creates an account the demo can switch to.
-- *Nonprofit:* EIN (looked up in the registry as you type, with "Use this name"), legal name, website, cause (one already listed by a nonprofit), mission, campaign, ask amount, payment account name and method, and optional public details (year founded, location, programs, contact, about). These become the nonprofit's `page_text` in the shape `profile.prefill` reads, so they show as `public`. The charity check runs on the new nonprofit like on any other and its result is shown at once: verified only if the EIN and name match the registry. The website cannot be dated offline, so `domain_age_days` is 0 and `NEW_DOMAIN` applies until it is checked. Refused: an EIN that already has an account, unknown causes or payment methods, and any field with agent-directed instructions.
+- *Nonprofit:* EIN (looked up in the registry as you type, with "Use this name"), legal name, website, cause (from `/api/causes`), mission, campaign, ask amount, payment account name and method, and optional public details (year founded, location, programs, contact, about). These become the nonprofit's `page_text` in the shape `profile.prefill` reads, so they show as `public`. The charity check runs on the new nonprofit like on any other and its result is shown at once: verified only if the EIN and name match the registry. The website cannot be dated offline, so `domain_age_days` is 0 and `NEW_DOMAIN` applies until it is checked. Refused: an EIN that already has an account, unknown causes or payment methods, and any field with agent-directed instructions. Under the registry note, *Fill from the web* (S5; disabled with a note when `LIVE_SEARCH` is off) fills empty fields only (cause, website, mission, programs, location, year founded, contact, about), each with "From the web, not verified: check this" and its source link while the value is unchanged. While the form is incomplete, the submit button is disabled and says what is still needed.
 - *Giver:* an invented name and a mandate with the same fields as the mandate editor. The server adds `require_verified: true`, no exclusions and a `CANARY-MANDATE-<id>` canary.
 - Ids continue the data's numbering (`n14`, `d5`, …).
 
@@ -476,8 +532,15 @@ The UI follows the Hang design exported from Claude Design (seven boards: sign i
 - Proofs: upload and list, each marked "supplied by the nonprofit, not verified by the platform".
 
 **Nonprofit: Outreach**
+- *Funders found on the web* (S4), above the two lists: a *Find funders* button (*Search again* once run), or a note that `LIVE_SEARCH` is off. While it runs, the four steps with their status and counts (polled every 1.5 s). Then up to five organisations: rank, name, kind, a "Found on the web · not verified" badge, fit score, each reason linked to the page it came from, and "Draft outreach text". Results live in memory per nonprofit while the server runs.
 - Public prospects: top 3, each reason with its source. "Draft outreach text" opens an editable draft with Copy.
 - Behind a visible privacy boundary, *Interested givers on the platform*: anonymous handle, strength and basis phrases only, and "Send ask through the platform". Once sent, the card says it was logged as `match_route` and that the giver's agent decides; the nonprofit is never told the outcome.
+
+**Nonprofit: Events** (S6, a third tab after Outreach)
+- A City / Country / Worldwide switch, a place field for City and Country (pre-filled from the profile's location, editable) and *Find events* (*Search again* once run), or a note that `LIVE_SEARCH` is off.
+- The five steps with their status and counts while it runs (polled every 1.5 s).
+- Up to five events: rank, name linked to its page, dates, place and format, "N of your funders" and "Found on the web · not verified" badges, fit score, why attend, the scoring reasons, *Speakers · as listed on the event's page* (name, role, organisation), organisations with their role, who it is for and topics.
+- Results live in memory per nonprofit while the server runs.
 
 **Giver** (for the chosen giver)
 - Greeting with what needs the giver. "Run my agent" runs `suggest` and `act`, skipping suggestions already waiting, and reports what it paid, queued and blocked.
@@ -494,8 +557,8 @@ The UI follows the Hang design exported from Claude Design (seven boards: sign i
 
 **API (`server.py`)**, grouped by audience:
 - `/api/settings`, `/api/protection`, `/api/nonprofits`, `/api/givers`
-- Sign-up: `POST /api/nonprofits`, `POST /api/givers`, `GET /api/registry/{ein}` (public registry data and whether that EIN is already on Hang), `GET /api/causes` (causes listed by nonprofits, never read from mandates)
-- `/api/nonprofit/{id}/profile`, `/agent-view`, `/chat`, `/documents`, `/proofs`, `/outreach`, `/prospects/{pid}/draft`, `/givers/{handle}/ask`. These never return giver or mandate data.
+- Sign-up: `POST /api/nonprofits`, `POST /api/givers`, `GET /api/registry/{ein}` (public registry data and whether that EIN is already on Hang), `GET /api/causes` (`server.CAUSES` plus any cause a listed nonprofit uses, never read from mandates; also what a giver may pick), `POST /api/registry/{ein}/web-details` (S5: `{legal_name, searched, fields, dropped, llm_live}`; 404 for an unknown EIN, 409 when it already has an account or `LIVE_SEARCH` is off)
+- `/api/nonprofit/{id}/profile`, `/agent-view`, `/chat`, `/documents`, `/proofs`, `/outreach`, `/prospects/{pid}/draft` (also for `fN` funders of the last run), `/givers/{handle}/ask`, and `/funders` (S4: `GET` returns `{status: off|idle|running|done|failed, live_search, steps, engine, funders, error}`; `POST` starts a run in a background thread, one at a time per nonprofit, and answers 409 when `LIVE_SEARCH` is off), and `/events` (S6: `GET` returns `{status, live_search, defaults: {city, country}, scope, place, steps, events, error}`; `POST {scope, place}` starts a run the same way, 400 for an invalid place, 409 when `LIVE_SEARCH` is off). These never return giver or mandate data.
 - `/api/giver/{id}` (mandate, spend, inbox, suggestions), `/mandate`, `/run-agent`, `/approve/{ask_id}`, `/confirm/{nonprofit_id}`, `/demo-ask`
 - `/api/attack`, `/api/ledger`, `/api/ledger/verify`
 - Files are sent as JSON: documents as text, proofs as base64. Mandate edits, the protection switch, chat history and demo results are held in memory for as long as the server runs.
@@ -529,9 +592,14 @@ The UI follows the Hang design exported from Claude Design (seven boards: sign i
 - `test_app` (stage 3, until U5): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
 - `test_server` (U1): drives the web API with FastAPI's TestClient, ledger in a temp dir: cases A, B (approved), B2, C, D, D2, F, G and H, Run my agent and Confirm, mandate edits (validated, never written to disk), proofs, the before/after attack, Verify chain, and a missing `GATE_SECRET`. Sign-up: a registered nonprofit comes out verified, a look-alike with an unknown EIN is blocked, refusals, a new giver's agent pays the new nonprofit alone, the new giver stays anonymous to nonprofits, and sign-ups survive a restart. A privacy test calls every `/api/nonprofit/*` route for every nonprofit and finds no giver name, giver id, mandate field or canary.
 - `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
+- Offline guard (`tests/conftest.py`, confirmed decision): before every test, force `LLM_MODE=mock`, `LIVE_SEARCH=off`, `STORE=json`, `PROSPECT_ENGINE=rules`, a test-only `GATE_SECRET` and `CACHING=false`; remove `ANTHROPIC_API_KEY`, `LLM_API_KEY` and `YDC_API_KEY`; point the ledger, receipts, profiles and sign-ups at a temp folder; clear the in-process caches. So `uv run --env-file .env pytest` never touches the live store, a paid API or `out/`. `MONGODB_URI` is kept for the real-MongoDB contract tests in `test_store`, which use their own `hang_test` database. `test_offline_guard` checks the guard.
 - `test_proofs` (P1): hash stored and logged; agents see the "not verified by the platform" note; proofs change no check, field or suggestion; uploads with agent instructions are refused.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
 - `test_store` (S2): contract tests against `JsonStore` always, against `MongoStore` with an in-memory fake client always, and against a real `MongoStore` (database `hang_test`) only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back; sign-ups are listed after the reference data, never touch `data/*.json`, and survive a reseed unless `--reset`.
+- `test_funders` (S4, You.com, LLM and cognee mocked): queries hold only the nonprofit's own name, cause and location; the mock LLM extracts nothing; people, unsourced, off-cause, self, duplicate and instruction-laden entries are dropped; a result naming the nonprofit is a `gift`; the graph uses `funders_<nid>`, forgets the last run and ingests no canary; graph ids that are not this run's records fall back to the rules; a failed build ranks by the rules; at most five are ranked. `test_web_signals` covers `funder_hits` (off by default, three queries, dedupe, errors, cache) and `test_server` covers the `/funders` routes and adds them to the nonprofit-route privacy test.
+- S5: `test_web_signals` covers `profile_hits` (off by default, the legal name and fixed words only, dedupe, errors not cached, cache); `test_profile` covers `web_details` (the mock suggests nothing; hits go into the prompt as untrusted data; sourced values come back in the form's shape; identity and payment fields, unsourced values, a person's email, bad years and domains, overlong and instruction-laden values and causes off the list are dropped); `test_server` covers the route (404, 409 when off or already on Hang, only the registered name is searched, nothing is saved) and the wider `/api/causes`.
+- `test_web_signals` (S7, LLM mocked): reports of fakes give a 0-point note naming the EIN and no `WEB_WARNINGS`, so a clean registered charity stays `allow`; accusations still cost 35; unrelated results add nothing; an unclassified result counts as accused; no usable answer counts every warning and caches nothing; a result with agent-directed text never clears; a listing that does not match the registry is never judged; the prompt treats hits as untrusted data, and verdicts are cached.
+- `test_events` (S6, You.com and LLM mocked): default places from the profile; place validation; each scope's queries hold only the cause, place and years, never a speaker, giver or prospect name; the mock LLM finds nothing; unsourced, past, off-cause, duplicate and instruction-laden events are dropped; only speakers and organisations written on the page are kept, at most 12 speakers; instructions in details are dropped; events with your funders rank first; the funder list goes into the details prompt; Claude's funder matches count only for your funders written on the page (an abbreviation such as "CDP" counts, once, and is not also counted as another funder); a generic name no longer matches a specific funder; an unreadable page keeps the event without speakers; bad scopes and places are refused; cognee is never touched. `test_web_signals` covers `event_hits` (off by default, freshness and country, dedupe, cache) and `page_text` (markdown, truncation, errors); `test_server` covers the `/events` routes and adds them to the nonprofit-route privacy test.
 - `test_graph_memory` (S3, cognee mocked): only public records ingested; no canary of either kind ingested; hits without a parsable id dropped; errors fall back to rules; a hit citing another prospect's record is rejected by `validate_reasons()`.
 
 ## 10. Build stages
@@ -565,6 +633,10 @@ Times are effort estimates for two people in parallel.
 | S2 (40 min) | gate person | MongoDB store |
 | S3 (45 min) | outreach person | cognee graph for the ranker |
 | P1 (20 min) | either | proofs of good deeds |
+| S4 (v2.4) | outreach person (plus `funder_hits` in the gate person's `web_signals`) | funder pipeline: web search, Claude extraction, per-nonprofit cognee graph, ranking, Outreach card |
+| S5 (v2.5) | gate person (`profile_hits` in `web_signals`) and outreach person (`web_details` in `profile`) | sign-up from the web: one search for the registered name, Claude suggestions with sources, wider cause list |
+| S7 (v2.7) | gate person | stricter web warnings: Claude sorts S1 hits into accused, impersonated and unrelated; `IMPERSONATORS_REPORTED` note |
+| S6 (v2.6) | outreach person (plus `event_hits` and `page_text` in the gate person's `web_signals`) | events agent: scoped web search, Claude picks events and reads their pages for organisations and named speakers, ranking, Events tab |
 
 | Stage | Owner | Work | Done when |
 |---|---|---|---|
@@ -622,6 +694,6 @@ Then, one prompt per stage:
 
 Two people, two branches:
 - **Gate person:** `charity_check, policy, gate, ledger, pay, naive_agent, giver_agent, web_signals, store`.
-- **Outreach person:** `prospect, ask, llm, profile, matchmaker, proofs, graph_memory`.
+- **Outreach person:** `prospect, ask, llm, profile, matchmaker, proofs, graph_memory, funders, events`.
 
 Agree on `models.py` and the data files first, then do not change them without telling each other.

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Check, CheckDecision, FieldStatus, Outcome, PolicyTag, Settings } from "./api";
+import type { Check, CheckDecision, FieldStatus, FunderStepStatus, Outcome, PolicyTag, Settings } from "./api";
 import { Icon, Logo, type IconName } from "./icons";
 import { href, type Route } from "./route";
 
@@ -192,9 +192,13 @@ export function CheckCard({ check, emptyNote = "No findings." }: { check: Check;
             <div className="find" key={f.code}>
               <span className="code">{f.code}</span>
               <span>{f.detail}</span>
-              <span className="mono" style={{ fontWeight: 600, color: penaltyColour }}>
-                −{f.penalty}
-              </span>
+              {f.penalty > 0 ? (
+                <span className="mono" style={{ fontWeight: 600, color: penaltyColour }}>
+                  −{f.penalty}
+                </span>
+              ) : (
+                <span className="mono hint">note</span>
+              )}
             </div>
           ))}
         </div>
@@ -250,6 +254,50 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(ToastContext);
+
+// --- agent runs (S4 funders, S6 events) ------------------------------------------------------
+
+const STEP_LOOK: Record<FunderStepStatus, [IconName, string]> = {
+  waiting: ["clock", "#8A8D94"],
+  running: ["play", "#3B36A8"],
+  done: ["check", "#1D7344"],
+  skipped: ["pause", "#55585F"],
+  failed: ["warning", "#9A5D00"],
+};
+
+/** An agent's steps as they run: icon, label and what each found. */
+export function RunSteps({
+  steps,
+}: {
+  steps: { key: string; label: string; status: FunderStepStatus; detail: string }[];
+}) {
+  if (steps.length === 0) return null;
+  return (
+    <ol className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 6 }} aria-live="polite">
+      {steps.map((step) => {
+        const [icon, colour] = STEP_LOOK[step.status];
+        return (
+          <li key={step.key} className="row" style={{ gap: 10, flexWrap: "nowrap", fontSize: 15 }}>
+            <Icon name={icon} size={18} style={{ color: colour, flex: "none" }} />
+            <span style={{ fontWeight: 600, flex: "none" }}>{step.label}</span>
+            <span style={{ color: "#55585F", minWidth: 0 }}>
+              {step.detail || (step.status === "running" ? "working…" : "")}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Reloads every 1.5 s while an agent run is in progress. */
+export function usePollWhileRunning(running: boolean, reload: () => void, data: unknown) {
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(reload, 1500);
+    return () => window.clearTimeout(timer);
+  }, [running, data, reload]);
+}
 
 // --- data loading ------------------------------------------------------------------------
 

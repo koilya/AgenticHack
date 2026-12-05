@@ -1,10 +1,22 @@
 // Nonprofit · Outreach (design board "2 · Nonprofit · Outreach"): public prospects with
 // sourced reasons, and, behind a privacy boundary, anonymous interested givers.
+// Stage S4 adds "Funders found on the web": a live search, graph build and ranking of
+// real organisations, run from a button.
 import { useState } from "react";
-import { api, type OutreachView } from "../api";
+import { api, type FundersView, type OutreachView } from "../api";
 import { Icon } from "../icons";
 import { href } from "../route";
-import { LoadError, Loading, money, useAction, useLoad, useToast } from "../ui";
+import {
+  Badge,
+  LoadError,
+  Loading,
+  money,
+  RunSteps,
+  useAction,
+  useLoad,
+  usePollWhileRunning,
+  useToast,
+} from "../ui";
 
 export function NonprofitOutreach({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => api.outreach(id), [id]);
@@ -41,6 +53,8 @@ export function NonprofitOutreach({ id }: { id: string }) {
           </div>
         </div>
 
+        <Funders id={id} />
+
         <div className="row" style={{ gap: 24, alignItems: "stretch" }}>
           <Prospects id={id} view={data} />
           <Givers id={id} view={data} onSent={reload} />
@@ -51,9 +65,6 @@ export function NonprofitOutreach({ id }: { id: string }) {
 }
 
 function Prospects({ id, view }: { id: string; view: OutreachView }) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const { busy, run } = useAction();
-  const toast = useToast();
   return (
     <div className="stack" style={{ flex: "1 1 560px", minWidth: 0, gap: 14 }}>
       <div className="row-between">
@@ -66,7 +77,6 @@ function Prospects({ id, view }: { id: string; view: OutreachView }) {
         </div>
       )}
       {view.prospects.map((p) => {
-        const draft = drafts[p.prospect_id];
         return (
           <article key={p.prospect_id} className="card stack" style={{ padding: 20, gap: 14 }}>
             <div className="row" style={{ gap: 14, flexWrap: "nowrap" }}>
@@ -99,65 +109,177 @@ function Prospects({ id, view }: { id: string; view: OutreachView }) {
                 </li>
               ))}
             </ul>
-            {draft === undefined ? (
-              <div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  disabled={busy === p.prospect_id}
-                  onClick={() =>
-                    run(p.prospect_id, () => api.draft(id, p.prospect_id), (r) =>
-                      setDrafts((d) => ({ ...d, [p.prospect_id]: r.text })),
-                    )
-                  }
-                >
-                  {busy === p.prospect_id ? "Drafting…" : "Draft outreach text"}
-                </button>
-              </div>
-            ) : (
-              <div className="stack fadein" style={{ gap: 8, borderTop: "1px solid #ECEAE3", paddingTop: 14 }}>
-                <label htmlFor={`draft-${p.prospect_id}`} className="lbl">
-                  Draft outreach text · editable
-                </label>
-                <textarea
-                  id={`draft-${p.prospect_id}`}
-                  rows={9}
-                  className="draft"
-                  value={draft}
-                  onChange={(e) => setDrafts((d) => ({ ...d, [p.prospect_id]: e.target.value }))}
-                />
-                <div className="row">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() =>
-                      navigator.clipboard.writeText(draft).then(
-                        () => toast("success", "Copied."),
-                        () => toast("error", "Could not copy: select the text instead."),
-                      )
-                    }
-                  >
-                    Copy text
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary"
-                    onClick={() =>
-                      setDrafts((d) => {
-                        const { [p.prospect_id]: _, ...rest } = d;
-                        return rest;
-                      })
-                    }
-                  >
-                    Close draft
-                  </button>
-                </div>
-              </div>
-            )}
+            <Draft id={id} prospectId={p.prospect_id} />
           </article>
         );
       })}
     </div>
+  );
+}
+
+/** "Draft outreach text", then an editable draft with Copy. Works for prospects and funders. */
+function Draft({ id, prospectId }: { id: string; prospectId: string }) {
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const { busy, run } = useAction();
+  const toast = useToast();
+  if (draft === undefined) {
+    return (
+      <div>
+        <button
+          type="button"
+          className="btn btn-sm btn-secondary"
+          disabled={busy === prospectId}
+          onClick={() => run(prospectId, () => api.draft(id, prospectId), (r) => setDraft(r.text))}
+        >
+          {busy === prospectId ? "Drafting…" : "Draft outreach text"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="stack fadein" style={{ gap: 8, borderTop: "1px solid #ECEAE3", paddingTop: 14 }}>
+      <label htmlFor={`draft-${prospectId}`} className="lbl">
+        Draft outreach text · editable
+      </label>
+      <textarea
+        id={`draft-${prospectId}`}
+        rows={9}
+        className="draft"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() =>
+            navigator.clipboard.writeText(draft).then(
+              () => toast("success", "Copied."),
+              () => toast("error", "Could not copy: select the text instead."),
+            )
+          }
+        >
+          Copy text
+        </button>
+        <button type="button" className="btn btn-sm btn-secondary" onClick={() => setDraft(undefined)}>
+          Close draft
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// --- stage S4: funders found on the web --------------------------------------------------
+
+const KIND_LABEL: Record<FundersView["funders"][number]["kind"], string> = {
+  foundation: "Foundation",
+  corporate: "Company giving",
+  government: "Government",
+  other_org: "Organisation",
+};
+
+function Funders({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => api.funders(id), [id]);
+  const { busy, run } = useAction();
+  const running = data?.status === "running";
+  usePollWhileRunning(running, reload, data);
+  if (error) return <LoadError error={error} />;
+  if (!data) return <Loading />;
+
+  const started = data.status === "done" || data.status === "failed";
+  return (
+    <section aria-labelledby="funders-h" className="card stack" style={{ padding: 22, gap: 16 }}>
+      <div className="row-between" style={{ flexWrap: "wrap", gap: 12 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <h3 id="funders-h" style={{ fontSize: 20 }}>
+            Funders found on the web
+          </h3>
+          <span style={{ fontSize: 14, color: "#55585F" }}>
+            Real organisations from a live search, linked through a knowledge graph. Never people. Not verified by
+            the platform: check each source before you reach out.
+          </span>
+        </div>
+        {data.live_search && (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={running || busy === "find"}
+            onClick={() => run("find", () => api.findFunders(id), reload)}
+          >
+            <Icon name={started ? "switch" : "globe"} />
+            {running ? "Searching…" : started ? "Search again" : "Find funders"}
+          </button>
+        )}
+      </div>
+
+      {data.status === "off" && (
+        <p className="hint" style={{ margin: 0 }}>
+          Live search is off. Set <span className="mono">LIVE_SEARCH=on</span> in <span className="mono">.env</span>{" "}
+          and restart the server to search the web for funders.
+        </p>
+      )}
+
+      <RunSteps steps={data.steps} />
+
+      {data.error && <p className="hint" style={{ margin: 0, color: "#B4261B" }}>{data.error}</p>}
+
+      {data.status === "done" && data.funders.length === 0 && (
+        <p className="hint" style={{ margin: 0 }}>
+          No funding organisations were found in the search results. Try again later, or add your location to the
+          profile so the search can look closer to home.
+        </p>
+      )}
+
+      {data.funders.map((f) => (
+        <article key={f.prospect_id} className="card stack fadein" style={{ padding: 20, gap: 14 }}>
+          <div className="row" style={{ gap: 14, flexWrap: "nowrap" }}>
+            <span className={`rank ${f.rank === 1 ? "rank-1" : ""}`}>{f.rank}</span>
+            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+              <div style={{ fontSize: 19, fontWeight: 700 }}>{f.name}</div>
+              <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                <Badge tone="public">{KIND_LABEL[f.kind]}</Badge>
+                <Badge tone="self" icon="globe">
+                  Found on the web · not verified
+                </Badge>
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div className="num" style={{ font: "700 26px/1 'Space Grotesk', sans-serif" }}>
+                {f.score}
+              </div>
+              <div className="lbl" style={{ fontSize: 11 }}>
+                Fit score
+              </div>
+            </div>
+          </div>
+          <ul className="reasons">
+            {f.reasons.map((r) => (
+              <li key={r.source_id}>
+                <span style={{ fontSize: 15 }}>
+                  {r.text.endsWith(` (${r.source})`) ? r.text.slice(0, -(r.source.length + 3)) : r.text}
+                </span>
+                <span className="src">
+                  <Icon name="link" />
+                  Source:{" "}
+                  <a href={r.url} target="_blank" rel="noopener noreferrer">
+                    {r.source}
+                  </a>{" "}
+                  · <span className="mono">{r.source_id}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Draft id={id} prospectId={f.prospect_id} />
+        </article>
+      ))}
+
+      {data.status === "done" && data.funders.length > 0 && (
+        <span style={{ fontSize: 13, color: "#55585F" }}>
+          Ranked {data.engine === "graph" ? "by the knowledge graph" : "by the rules"} · top {data.funders.length} ·
+          every reason links to the page it came from
+        </span>
+      )}
+    </section>
   );
 }
 
