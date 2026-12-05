@@ -395,7 +395,7 @@ def test_registry_lookup_for_sign_up(client):
 def test_registered_nonprofit_signs_up_verified(client):
     created = ok(client.post("/api/nonprofits", json=DIRECT_RELIEF))
     nid = created["nonprofit"]["id"]
-    assert nid == "n14"
+    assert nid == "n15"  # ids continue after the reference data (n1 to n14)
     assert created["check"]["decision"] == "allow"
     assert [f["code"] for f in created["check"]["findings"]] == ["NEW_DOMAIN"]
     assert nid in [n["id"] for n in ok(client.get("/api/nonprofits"))]
@@ -482,7 +482,7 @@ def test_sign_ups_survive_a_restart(client):
     ok(client.post("/api/nonprofits", json=DIRECT_RELIEF))
     ok(client.post("/api/givers", json=NEW_GIVER))
     again = TestClient(server.create_app())
-    assert "n14" in [n["id"] for n in ok(again.get("/api/nonprofits"))]
+    assert "n15" in [n["id"] for n in ok(again.get("/api/nonprofits"))]
     assert "d5" in [g["id"] for g in ok(again.get("/api/givers"))]
 
 

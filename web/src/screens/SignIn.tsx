@@ -13,20 +13,20 @@ function giverNote(m: Mandate): string {
   return `${causes.charAt(0).toUpperCase()}${causes.slice(1)} · ${agent}${m.match_opt_in ? "" : " · hidden from nonprofits"}`;
 }
 
-// The demo starts from one account per role: the wildfire fund of cases A and C, and the giver
-// whose agent runs cases A, B and D2 (SPEC.md section 11). Every other account, sign-ups
-// included, stays in the data and in the account menu at the top right.
-const DEMO_NONPROFIT = "n1";
-const DEMO_GIVER = "d1";
+// The demo starts from a few accounts: the wildfire fund of cases A and C, Catalytic Impact
+// Foundation, and the giver whose agent runs cases A, B and D2 (SPEC.md section 11). Every
+// other account, sign-ups included, stays in the data and in the account menu at the top right.
+const DEMO_NONPROFITS = ["n1", "n14"];
+const DEMO_GIVERS = ["d1"];
 
-function featured<T extends { id: string }>(all: T[], id: string): T[] {
-  const hit = all.find((a) => a.id === id) ?? all[0];
-  return hit ? [hit] : [];
+function featured<T extends { id: string }>(all: T[], ids: string[]): T[] {
+  const hits = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is T => a !== undefined);
+  return hits.length > 0 ? hits : all.slice(0, 1);
 }
 
 export function SignIn({ givers: allGivers, nonprofits: allNonprofits }: { givers: Giver[]; nonprofits: Nonprofit[] }) {
-  const givers = useMemo(() => featured(allGivers, DEMO_GIVER), [allGivers]);
-  const nonprofits = useMemo(() => featured(allNonprofits, DEMO_NONPROFIT), [allNonprofits]);
+  const givers = useMemo(() => featured(allGivers, DEMO_GIVERS), [allGivers]);
+  const nonprofits = useMemo(() => featured(allNonprofits, DEMO_NONPROFITS), [allNonprofits]);
   const [role, setRole] = useState<"np" | "giver">("np");
   const [notes, setNotes] = useState<Record<string, string>>({});
   useEffect(() => {

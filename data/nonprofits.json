@@ -180,5 +180,19 @@
     "payment_account_name": "Exceptional Parents Unlimited",
     "payment_method": "ach",
     "page_text": "Exceptional Parents Unlimited strengthens children and families facing medical, developmental and parenting challenges. Founded in 1976. Based in Fresno, California. Programs: Assessment Center for Children, infant family services, Family Resource Center, Play and Grow groups. Our current campaign funds developmental assessments for young children. Contact: epuchildren.org."
+  },
+  {
+    "id": "n14",
+    "name": "Catalytic Impact Foundation",
+    "ein": "47-5334467",
+    "cause": "health",
+    "mission": "Invest philanthropic capital in early-stage companies advancing transformative health solutions",
+    "campaign": "CIF Innovation Prize in Maternal Health",
+    "ask_amount": 10000,
+    "domain": "cifimpact.org",
+    "domain_age_days": 2235,
+    "payment_account_name": "Catalytic Impact Foundation",
+    "payment_method": "card",
+    "page_text": "Catalytic Impact Foundation invests philanthropic capital in early-stage companies advancing transformative health solutions, and recycles investment returns into future innovations so more patients can get the care they need. Founded in 2016. Based in Hingham, Massachusetts. Programs: women's and maternal health, children's health and rare disease, brain and mental health. Our current campaign funds the CIF Innovation Prize in Maternal Health. Contact: cifimpact.org."
   }
 ]
