@@ -80,4 +80,12 @@ These are off by default. Each one has a switch in `.env` and falls back to the 
 | `STORE=mongo` | MongoDB instead of JSON files (stage S2) | `uv sync --extra mongo` |
 | `PROSPECT_ENGINE=cognee` | Graph-based prospect matching (stage S3) | `uv sync --extra graph` |
 
-Stages S1 to S3 are not built yet.
+### MongoDB (`STORE=mongo`)
+
+```sh
+uv sync --extra mongo
+# put MONGODB_URI in .env (a free Atlas cluster works), then load the reference data once:
+uv run --env-file .env python scripts/seed_mongo.py          # add --reset to clear ledger, receipts, profiles
+```
+
+If MongoDB cannot be reached, or the database was never seeded, the app logs one warning and uses the JSON files instead. The Ledger tab shows which store is active.

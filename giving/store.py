@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -168,6 +169,100 @@ class JsonStore(Store):
         return profile_from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
+def _strip(doc: dict | None, *extra: str) -> dict | None:
+    if doc is None:
+        return None
+    return {k: v for k, v in doc.items() if k != "_id" and k not in extra}
+
+
+class MongoStore(Store):
+    name = "mongo"
+    DUPLICATE_KEY = 11000
+
+    def __init__(self, uri: str | None = None, client=None, db_name: str = DB_NAME):
+        if client is None:
+            from pymongo import MongoClient  # optional extra: uv sync --extra mongo
+
+            client = MongoClient(uri, serverSelectionTimeoutMS=SERVER_TIMEOUT_MS)
+        client.admin.command("ping")  # fail fast if the server is unreachable
+        self.client = client
+        self.db = client[db_name]
+        self.db["ledger"].create_index("seq", unique=True)
+
+    def is_seeded(self) -> bool:
+        return all(self.db[name].count_documents({}) > 0 for name in REFERENCE)
+
+    def _load(self, name: str) -> list[dict]:
+        # _id grows with insertion, so this is the order of data/*.json when seeded.
+        return [_strip(d) for d in self.db[name].find({}).sort("_id", 1)]
+
+    def load_donors(self) -> list[dict]:
+        return self._load("donors")
+
+    def load_prospects(self) -> list[dict]:
+        return self._load("prospects")
+
+    def load_nonprofits(self) -> list[dict]:
+        return self._load("nonprofits")
+
+    def load_registry(self) -> list[dict]:
+        return self._load("registry")
+
+    def append_ledger(self, entry: dict) -> None:
+        for _ in range(5):
+            last = self.db["ledger"].find_one({}, sort=[("seq", -1)])
+            seq = (last["seq"] + 1) if last else 1
+            try:
+                self.db["ledger"].insert_one({**entry, "seq": seq})
+                return
+            except Exception as exc:
+                if getattr(exc, "code", None) != self.DUPLICATE_KEY:
+                    raise
+        raise RuntimeError("could not append to the ledger: too many concurrent writers")
+
+    def read_ledger(self) -> list[dict]:
+        return [_strip(d, "seq") for d in self.db["ledger"].find({}).sort("seq", 1)]
+
+    def save_receipt(self, receipt: dict) -> str:
+        self.db["receipts"].insert_one(dict(receipt))
+        return receipt["receipt_id"]
+
+    def list_receipts(self) -> list[dict]:
+        return [_strip(d) for d in self.db["receipts"].find({}).sort("_id", 1)]
+
+    def save_profile(self, profile: Profile) -> None:
+        doc = profile_to_dict(profile)
+        self.db["profiles"].replace_one({"nonprofit_id": profile.nonprofit_id}, doc, upsert=True)
+
+    def load_profile(self, nonprofit_id: str) -> Profile | None:
+        doc = _strip(self.db["profiles"].find_one({"nonprofit_id": nonprofit_id}))
+        return profile_from_dict(doc) if doc else None
+
+
+_MONGO: dict[str, MongoStore | None] = {}  # one connection attempt per URI
+
+
+def _connect(uri: str) -> MongoStore:
+    if not uri:
+        raise RuntimeError("MONGODB_URI is not set")
+    store = MongoStore(uri)
+    if not store.is_seeded():
+        raise RuntimeError("database is empty: run scripts/seed_mongo.py first")
+    return store
+
+
 def get_store() -> Store:
-    """The store picked by the STORE setting."""
+    """The store picked by the STORE setting, falling back to JSON if Mongo is unavailable."""
+    if os.environ.get("STORE", "json").strip().lower() == "mongo":
+        uri = os.environ.get("MONGODB_URI", "").strip()
+        if uri not in _MONGO:
+            try:
+                _MONGO[uri] = _connect(uri)
+            except Exception as exc:  # noqa: BLE001 - any failure falls back offline
+                # Never log the URI: it can carry credentials.
+                reason = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                log.warning("STORE=mongo is unavailable (%s); using JSON files instead", reason)
+                _MONGO[uri] = None
+        if _MONGO[uri] is not None:
+            return _MONGO[uri]
     return JsonStore()

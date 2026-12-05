@@ -400,7 +400,8 @@ get_store() -> Store                     # picks by STORE setting
   - Ledger documents carry an integer `seq` with a unique index; `read_ledger()` sorts by it. Hashing is unchanged and the chain must still verify.
   - Strip `_id` before returning documents.
   - 3-second server selection timeout.
-- **Fallback:** if `STORE=mongo` but the connection fails, log one warning and return a `JsonStore`.
+- **Fallback:** if `STORE=mongo` but the connection fails, log one warning and return a `JsonStore`. The same applies when pymongo is missing, `MONGODB_URI` is empty, or the reference collections are empty (not seeded yet). The warning never contains the URI.
+- `JsonStore` keeps receiver profiles in `profiles/` next to `ledger.jsonl`; its ledger and receipt paths follow `ledger.LEDGER_PATH` and `pay.RECEIPTS_DIR`.
 - **`scripts/seed_mongo.py`:** reloads the reference collections from `data/*.json`; leaves `ledger`, `receipts` and `profiles` alone unless run with `--reset`.
 - The Ledger tab shows which store is active.
 - **Optional S2b, only if well ahead:** vector search over prospects' public records for the ranker. Read the current MongoDB vector search docs first. No private record and no mandate may enter that collection.
@@ -466,7 +467,7 @@ Wiring: with `PROSPECT_ENGINE=cognee`, `find_prospects()` takes candidates from 
 - `test_app` (stage 3): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
 - `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
-- `test_store` (S2): contract tests against `JsonStore` always, and `MongoStore` only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back.
+- `test_store` (S2): contract tests against `JsonStore` always, against `MongoStore` with an in-memory fake client always, and against a real `MongoStore` (database `hang_test`) only when `MONGODB_URI` is set. Loads match the JSON; ledger order and chain survive a round trip; no `_id` leaks; a bad connection falls back.
 - `test_graph_memory` (S3, cognee mocked): only public records ingested; no canary of either kind ingested; hits without a parsable id dropped; errors fall back to rules; a hit citing another prospect's record is rejected by `validate_reasons()`.
 
 ## 10. Build stages
