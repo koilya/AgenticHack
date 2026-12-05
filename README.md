@@ -31,7 +31,18 @@ Clicks write to `out/ledger.jsonl`. To start fresh, delete that file and `out/re
 
 ## Demo walkthrough
 
-**Giver tab.** Choose giver **Marisol Varga-Lind**. Then, in *Incoming ask (demo)*, send an ask from each nonprofit below:
+This follows the three-minute demo in SPEC.md section 11. Delete `out/` first for a clean run.
+
+**1. Nonprofit tab: Coastal Wildfire Relief Fund**
+- **Receiver profile:** every field has a status badge (verified, public, document backed, self declared, conflict, missing). Turn on **View as agent** to see the JSON that giver agents read.
+- **Document drop:** switch to **Little Creek Literacy Project**, which is the sparse one, and drop `data/documents/annual-report.txt` into the chat. Its missing fields become *document backed*. Then drop `data/documents/board-letter.txt`: it is rejected because it contains instructions aimed at AI agents. You can also type a value, such as `Year founded: 2019`.
+- **Public prospects:** ranked from public records only, each reason with its source record. Click **Draft outreach text**.
+- **Interested givers:** givers appear anonymously and only if they opted in. Click **Send ask through the platform**: the giver's own agent screens the ask. The nonprofit is not told the outcome.
+
+**2. Giver tab: Marisol Varga-Lind**
+- **Mandate:** causes, cap, near-miss %, autonomous pot and the opt-in switch. Edits last for this browser session only.
+- **Run my agent:** pays Coastal Wildfire Relief Fund on its own (case A) and queues the larger gifts under *Needs you*. Click **Confirm** or **Approve and pay** to pay one.
+- **Incoming ask (demo):** sends any nonprofit's ask to this giver, for the other cases:
 
 | Case | Nonprofit | What you should see |
 |---|---|---|
@@ -42,9 +53,11 @@ Clicks write to `out/ledger.jsonl`. To start fresh, delete that file and `out/re
 | D | Riverside Youth Orchestra | Declined quietly |
 | D2 | Open Door Housing Trust | Needs you, *new interest* |
 
-**Nonprofit tab.** Choose a nonprofit to see its top public prospects. Each reason shows its source record. Click **Draft outreach text** for a letter.
+**3. The attack: before and after**
+- In the sidebar, switch **Protection on** off. Click **Let the naive agent pay**: it pays the look-alike fake, and the money goes to a personal name.
+- Switch protection back on and click again. Both fakes are blocked with their findings, and a real charity is paid through the gate. Both results stay side by side.
 
-**Ledger tab.** Every decision, approval and payment is listed here. Click **Verify chain** to check that no entry was edited.
+**4. Ledger tab:** every decision, approval, payment, routed ask and document is listed here. Click **Verify chain** to check that no entry was edited.
 
 ## Tests and checks
 
@@ -54,7 +67,7 @@ uv run ruff check .
 uv run pytest
 ```
 
-The tests need no network. `tests/test_app.py` clicks through cases A to D2 in the real app.
+The tests need no network. `tests/test_app.py` drives the real app through the demo cases.
 
 ## Optional integrations
 
