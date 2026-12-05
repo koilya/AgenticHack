@@ -1658,7 +1658,9 @@ name = "hang"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "fastapi" },
     { name = "streamlit" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -1677,6 +1679,7 @@ search = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -1685,14 +1688,17 @@ dev = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'llm'", specifier = ">=0.40" },
     { name = "cognee", extras = ["anthropic"], marker = "extra == 'graph'" },
+    { name = "fastapi", specifier = ">=0.165.2" },
     { name = "pymongo", marker = "extra == 'mongo'", specifier = ">=4.8" },
     { name = "streamlit", specifier = ">=1.40" },
+    { name = "uvicorn", specifier = ">=0.55.0" },
     { name = "youdotcom", marker = "extra == 'search'" },
 ]
 provides-extras = ["llm", "search", "mongo", "graph"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.8" },
 ]

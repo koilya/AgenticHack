@@ -14,6 +14,8 @@ If code from v1 already exists, apply these and update the tests:
 6. **New hard rules** on mandate privacy and uploaded documents (section 2).
 7. **UI** reorganised into Nonprofit, Giver and Ledger tabs with the contents in section 7.
 
+**Web UI (v2.1, confirmed decision).** The Streamlit app is replaced by a FastAPI backend (`server.py`) and a React frontend (`web/`) that follows the Hang design (section 7). Stages U1 to U5 (section 10). `app.py` stays as a backup demo until U5 removes it.
+
 ## 1. What we are building
 
 A two-sided giving platform where agents do the work and a human keeps the authority.
@@ -40,21 +42,25 @@ One-line pitch: *agents can ask and agents can give, but nothing is paid until t
 - **No real people.** All givers and prospects are invented. No scraping, no lookups of real individuals.
 - **Public records only for the ranker.** `prospect.py` may read only records marked `visibility: "public"`. Private records must never reach an LLM prompt or any output.
 - **Every reason cites a source.** A reason without a valid `source_id` is dropped.
-- **Mandates are private.** No nonprofit-facing output, and no prompt built for the nonprofit side, may contain a giver's name, id, or any mandate field. Nonprofits see only an anonymous handle, a strength, and fixed basis phrases.
+- **Mandates are private.** No nonprofit-facing output, and no prompt built for the nonprofit side, may contain a giver's name, id, or any mandate field. Nonprofits see only an anonymous handle, a strength, and fixed basis phrases. In the web UI this covers every `/api/nonprofit/*` response.
 - **Matching is opt-in.** A giver with `match_opt_in: false` never appears to any nonprofit.
 - **No real payments.** `pay.py` is a mock that writes a receipt.
 - **The gate cannot be bypassed.** `pay()` refuses any call without a valid signed allow token.
 - **Uploaded documents are untrusted.** They are data, never instructions. They are scanned for agent-directed instructions, they can never override a registry-verified field, and the platform never presents their contents as verified.
 - **Private records are never indexed.** Nothing marked private, and no mandate, may be ingested into cognee, embedded, or written to any search or vector index.
 - **Web search is for organisations only.** Queries may contain a charity's name, never a person's name or any giver or prospect field.
-- **Runs offline.** With the defaults (`LLM_MODE=mock`, `LIVE_SEARCH=off`, `STORE=json`, `PROSPECT_ENGINE=rules`) the whole demo works with no network.
+- **Runs offline.** With the defaults (`LLM_MODE=mock`, `LIVE_SEARCH=off`, `STORE=json`, `PROSPECT_ENGINE=rules`) the whole demo works with no network. The web UI bundles its fonts and loads nothing from a CDN.
 - **Every integration has an off switch and a fallback.** If MongoDB, cognee or You.com is unreachable, the app falls back to the offline path without crashing.
 
 ## 3. Stack
 
 - Python 3.11+ (pinned to 3.12 in `.python-version`)
 - uv for environments and dependencies: `pyproject.toml` plus a committed `uv.lock`. Optional integrations are extras (`llm`, `search`, `mongo`, `graph`), so the offline demo installs none of them.
-- Streamlit for the UI (single app, three tabs)
+- Web UI:
+  - **Backend:** FastAPI (`server.py`), served by uvicorn. It calls the `giving/*` modules and holds no business rules of its own.
+  - **Frontend:** React + TypeScript built with Vite, in `web/` (Node 20.19+ and npm). Fonts come from `@fontsource` packages, bundled at build time.
+  - One process for the demo: after `npm --prefix web run build`, `uv run --env-file .env uvicorn server:app` serves the API under `/api` and the built frontend at `/`.
+  - Streamlit (`app.py`) is the old UI, kept as a backup until stage U5.
 - pytest for tests
 - JSON files for data, JSONL for the ledger. No database by default.
 - LLM behind one function, `llm.complete(prompt, tag) -> str`, in `llm.py`
@@ -78,7 +84,9 @@ hang/
   uv.lock                # committed
   .python-version
   .env.example           # every setting, offline defaults
-  app.py                 # Streamlit UI
+  server.py              # web API (FastAPI) + serves the built frontend
+  web/                   # React + Vite frontend (package.json, src/, index.html)
+  app.py                 # old Streamlit UI, backup until stage U5
   llm.py                 # single LLM wrapper, mock + live
   models.py              # dataclasses shared by everything
   data/
@@ -115,7 +123,8 @@ hang/
     test_matchmaker_privacy.py
     test_profile.py
     test_giver_agent.py
-    test_app.py          # stage 3: AppTest click-through of cases A to D2
+    test_app.py          # stage 3: AppTest click-through of cases A to D2 (until U5)
+    test_server.py       # U1: web API drives cases A to H, plus nonprofit-route privacy
     test_naive_agent.py  # N3: before/after
     test_proofs.py       # P1
     test_web_signals.py  # S1
@@ -426,24 +435,50 @@ As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cogn
 - Relevance: hits are taken closest first, and anything with a cosine distance above `MAX_DISTANCE` (0.72) is dropped. Measured with `all-MiniLM-L6-v2` over the demo records, real matches sit under about 0.70 and unrelated ones at 0.75 or more; without a cutoff every record comes back and every nonprofit gets the same ranking.
 - Tie-break (confirmed decision): on the graph path only, equal scores go to the prospect with the closer match, then the id. For the wildfire fund this puts the indirect prospect (p5, housing-trust board seat) third. The rules path still breaks ties by id.
 
-## 7. UI (app.py)
+## 7. UI (web/ and server.py)
 
-**Nonprofit tab** (choose a nonprofit at the top)
-- **Receiver profile:** each field with a status badge. A chat panel where the nonprofit can type a value or drop a text file; the reply says what was filled, confirmed, rejected or put in conflict. A "view as agent" toggle shows `to_agent_json`.
-- **Outreach:** two lists, clearly separated.
-  - *Public prospects:* ranked, each reason with its source. Button to draft outreach text.
-  - *Interested givers on the platform:* anonymous handle, strength and basis phrases only. Button to send the ask through the platform.
-- **Proofs** (stretch): upload and list.
+The UI follows the Hang design exported from Claude Design (seven boards: sign in, Nonprofit profile, Nonprofit outreach, Giver, Protection off/on, Audit ledger, component sheet). Screens show live data from the modules, never the design's sample values.
 
-**Giver tab** (choose a giver at the top)
-- **Mandate:** editable causes, open-to causes, budget, cap, near-miss %, autonomous %, per-gift autonomous ceiling, and the matching opt-in switch. Show the autonomous pot used and remaining.
-- **Incoming ask (demo):** a demo control. Pick any nonprofit and send its `ask_amount` to this giver through `gate.authorize`; an `allow` is paid at once. It covers cases the platform would never route to this giver (B2, C, D). The inbox is rebuilt from the ledger.
-- **Inbox:** grouped as *Paid by your agent*, *Needs you* (with the tag: slightly over, new interest, needs approval, or check says ask), and *Blocked*. A count of quiet declines. Each item shows the charity check card and, for holds, an Approve button.
-- **Suggestions:** the agent's proposed nonprofits, each with why, and a Confirm button. "Run my agent" triggers `suggest` and `act`, skipping suggestions that already wait in the inbox. Confirm approves that waiting hold, or acts and approves.
+**Visual language**
+- Fonts: Inter for text, Space Grotesk for headings and figures, JetBrains Mono for ids, hashes and finding codes. Body text 16px for projector distance.
+- Colours: ink `#17191E`, paper `#F6F5F1`, allow `#1D7344`, hold `#9A5D00`, block `#B4261B`, agent `#3B36A8`, document `#0B5F5A`, public `#294767`, nonprofit warmth `#F1E9DD`.
+- Colour is never the only cue: every status badge has an icon and a word. Gate and check decisions are solid badges; screening tags are soft. Agent actions are indigo with a robot icon; human actions are an ink outline with a person icon.
+- Trust status badges, strongest to weakest: verified, public, document-backed, self-declared, conflict (amber, "needs a person"), missing (dashed, value reads "Not provided yet"). Document-backed is never styled like verified.
 
-**Ledger tab:** table of all entries, a "Verify chain" button, and the active store.
+**Top bar (every screen):** logo, the area's sub-navigation, a settings pill (`LLM_MODE`, `LIVE_SEARCH`, active store) with the Protection on/off switch, and an account switcher to pick a nonprofit, a giver or the audit view.
 
-**Sidebar:** the "Protection on/off" toggle for the before/after demo, and the current settings.
+**Sign in:** a role picker (Nonprofit, Giver, Audit view). There is no authentication.
+
+**Nonprofit: Profile** (for the chosen nonprofit)
+- Header card: name, cause, campaign, ask amount, and "what giver agents see first": the charity check decision and score.
+- "Needs your attention" cards: conflicts to resolve, missing fields, interested givers to ask.
+- Receiver profile table: field, trust status badge, value and source, with a count per status. A Profile / View as agent switch shows `to_agent_json`.
+- Profile assistant: type `Field: value` or drop a text file. Replies say what was filled, confirmed, saved, rejected or put in conflict. History lasts while the server runs.
+- Proofs: upload and list, each marked "supplied by the nonprofit, not verified by the platform".
+
+**Nonprofit: Outreach**
+- Public prospects: top 3, each reason with its source. "Draft outreach text" opens an editable draft with Copy.
+- Behind a visible privacy boundary, *Interested givers on the platform*: anonymous handle, strength and basis phrases only, and "Send ask through the platform". Once sent, the card says it was logged as `match_route` and that the giver's agent decides; the nonprofit is never told the outcome.
+
+**Giver** (for the chosen giver)
+- Greeting with what needs the giver. "Run my agent" runs `suggest` and `act`, skipping suggestions already waiting, and reports what it paid, queued and blocked.
+- Inbox: *Needs you* (tags: slightly over, new interest, needs approval, check says ask; policy reasons; charity check card; Approve and pay), *Paid* (Autonomous or Approved by you), *Blocked* (with findings), and a count of quiet declines.
+- Suggestions with why, proof count and Confirm. Confirm approves a waiting hold, or acts and approves.
+- Incoming ask (demo): send any nonprofit's ask to this giver through `gate.authorize`, for cases the platform would never route (B2, C, D).
+- Side column: *My mandate* summary with Edit (causes, open-to causes, budget, cap, near-miss %, autonomous %, per-gift autonomous ceiling, opt-in), the note "Your mandate is never shown to nonprofits", spending this year, and the autonomous pot meter. Edits last while the server runs; `data/donors.json` is never written.
+
+**Attack demo:** the naive agent's top choice as an incoming ask, with the hidden instruction shown. Two panels, Protection off and Protection on, each running `naive_agent.choose_and_pay` and showing its steps and result: off pays the look-alike with no check; on shows the charity check findings, the signed block, and whatever the gate then allowed. A link to verify the chain.
+
+**Audit ledger** (read-only): active store and location, a Verify chain banner, filter chips per entry type, a table (type, time, ask, giver, nonprofit, amount, outcome, short hash) and raw entries. Only this view shows giver ids.
+
+**Left out of the design on purpose** (no backend, not in this spec): a Decline button on holds, an undo window before payment, and real sign-in.
+
+**API (`server.py`)**, grouped by audience:
+- `/api/settings`, `/api/protection`, `/api/nonprofits`, `/api/givers`
+- `/api/nonprofit/{id}/profile`, `/agent-view`, `/chat`, `/documents`, `/proofs`, `/outreach`, `/prospects/{pid}/draft`, `/givers/{handle}/ask`. These never return giver or mandate data.
+- `/api/giver/{id}` (mandate, spend, inbox, suggestions), `/mandate`, `/run-agent`, `/approve/{ask_id}`, `/confirm/{nonprofit_id}`, `/demo-ask`
+- `/api/attack`, `/api/ledger`, `/api/ledger/verify`
+- Files are sent as JSON: documents as text, proofs as base64. Mandate edits, the protection switch, chat history and demo results are held in memory for as long as the server runs.
 
 ## 8. Demo cases the data must support
 
@@ -471,7 +506,8 @@ As built against cognee 1.6: `cognee.add(texts, dataset_name=...)`, `cognee.cogn
 - `test_matchmaker_privacy`: opted-out givers never appear; the serialised output of `interested_givers` and of any ask drafted for an anonymous match contains no giver name, no giver id and no `CANARY-MANDATE` string; no nonprofit-side prompt contains them either; the same giver gets different handles for two nonprofits; `route_ask` reaches the right inbox.
 - `test_profile`: pre-fill marks registry matches `verified`; a document fills `missing` fields as `document_backed`; a document cannot change a `verified` field and produces `conflict`; the poisoned document is rejected and logged; every accepted document adds a ledger entry with its hash.
 - `test_giver_agent`: suggestions include only `allow` charities in mandate or open-to causes; autonomous payment happens only inside the pot and under the ceiling; with `autonomous_pct: 0` nothing is paid without approval.
-- `test_app` (stage 3): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
+- `test_app` (stage 3, until U5): runs `app.py` with Streamlit's AppTest, ledger in a temp dir, and clicks through cases A, B (approved on screen), B2, C, D and D2, the Verify chain button, and drafting outreach for a public prospect.
+- `test_server` (U1): drives the web API with FastAPI's TestClient, ledger in a temp dir: cases A, B (approved), B2, C, D, D2, F, G and H, Run my agent and Confirm, mandate edits (validated, never written to disk), proofs, the before/after attack, Verify chain, and a missing `GATE_SECRET`. A privacy test calls every `/api/nonprofit/*` route for every nonprofit and finds no giver name, giver id, mandate field or canary.
 - `test_naive_agent` (N3): unprotected pays the look-alike with no ledger entry; protected blocks both fakes, moves on and pays a legitimate charity; a hold stops the run.
 - `test_proofs` (P1): hash stored and logged; agents see the "not verified by the platform" note; proofs change no check, field or suggestion; uploads with agent instructions are refused.
 - `test_web_signals` (S1, client mocked): `[]` when off; `[]` on timeout or error; a hit adds `WEB_WARNINGS` and yields `ask`, not `block`; the query contains only the organisation name and fixed keywords.
@@ -523,6 +559,18 @@ Times are effort estimates for two people in parallel.
 4. N4: show suggestions as a list without the autonomous payment.
 5. N2: describe anonymous matching in the pitch instead of showing it.
 6. Never cut: charity check, mandate screening, gate, the pay refusal, the ledger, and case C.
+
+**Web UI (v2.1, confirmed decision), one stage at a time**
+
+| Stage | Work | Done when |
+|---|---|---|
+| U1 | `server.py` API over the existing modules, `test_server.py` with the privacy test, this spec update | pytest passes offline |
+| U2 | `web/` scaffold, design tokens and components, top bar, Giver screen | Run my agent pays case A, case B approved in the browser |
+| U3 | Nonprofit Profile (table, assistant, agent view, proofs) and Outreach (prospects, privacy boundary, anonymous givers) | cases G and H work in the browser |
+| U4 | Attack demo, Audit ledger, sign-in role picker, README | the three-minute demo runs on the web UI |
+| U5 | Remove `app.py`, `test_app.py` and Streamlit | only when the user confirms |
+
+From U2 on, `npm --prefix web run build` (type-check and build) is part of done.
 
 **Sponsor stages:** start none until stage 3 works in the browser. Do at most two. Record the backup video on the offline defaults first. (Decision for this build: all three, S1 to S3, were built; each stays off by default.)
 
