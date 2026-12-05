@@ -10,10 +10,8 @@ Run with: uv run --env-file .env streamlit run app.py
 
 from __future__ import annotations
 
-import json
 import os
 import uuid
-from pathlib import Path
 
 import streamlit as st
 
@@ -29,9 +27,9 @@ from giving import (
     profile,
     prospect,
 )
+from giving.store import Store, get_store
 from models import Ask, CheckResult, Decision, Finding, PolicyResult, Profile
 
-DATA = Path(__file__).resolve().parent / "data"
 SETTINGS = {
     "LLM_MODE": "mock",
     "LIVE_SEARCH": "off",
@@ -58,9 +56,8 @@ STATUS_COLOURS = {
 # --- helpers -------------------------------------------------------------------
 
 
-@st.cache_data
-def _load(name: str) -> list[dict]:
-    return json.loads((DATA / name).read_text(encoding="utf-8"))
+def store() -> Store:
+    return get_store()
 
 
 def md(text: str) -> str:
@@ -145,33 +142,30 @@ def sidebar() -> None:
 
 
 def get_profile(nonprofit: dict, registry: list[dict]) -> Profile:
-    """The nonprofit's receiver profile, pre-filled once and kept for the session."""
-    key = f"profile-{nonprofit['id']}"
-    if key not in st.session_state:
-        st.session_state[key] = profile.prefill(nonprofit, registry)
-    return st.session_state[key]
+    """The saved receiver profile, or a fresh pre-fill if nothing was saved yet."""
+    saved = store().load_profile(nonprofit["id"])
+    return saved if saved is not None else profile.prefill(nonprofit, registry)
 
 
-def chat_reply(nonprofit_id: str, text: str) -> list[str]:
+def chat_reply(current: Profile, text: str) -> tuple[Profile, list[str]]:
     """A typed `Field: value` from the nonprofit, saved as self_declared."""
-    key = f"profile-{nonprofit_id}"
     if charity_check.find_instructions(text):
-        return ["Not saved: that text contains instructions addressed to AI agents."]
+        return current, ["Not saved: that text contains instructions addressed to AI agents."]
     values = profile.parse_fields(text)
     if not values:
         names = ", ".join(profile.label(f) for f in profile.FIELDS)
-        return [f"Type a field and a value, like `Year founded: 2019`. Fields: {names}."]
+        return current, [f"Type a field and a value, like `Year founded: 2019`. Fields: {names}."]
     replies = []
     for name, value in values.items():
         try:
-            st.session_state[key] = profile.set_field(st.session_state[key], name, value)
+            current = profile.set_field(current, name, value)
             replies.append(f"Saved {profile.label(name)} as self-declared.")
         except PermissionError as exc:
             replies.append(f"Not saved: {exc}.")
-    return replies
+    return current, replies
 
 
-def profile_chat(nonprofit: dict) -> None:
+def profile_chat(nonprofit: dict, registry: list[dict]) -> None:
     """Type a value or drop a text file; the reply says what changed."""
     nid = nonprofit["id"]
     log = st.session_state.setdefault(f"chat-{nid}", [])
@@ -182,14 +176,16 @@ def profile_chat(nonprofit: dict) -> None:
         done.add(upload.file_id)
         text = upload.getvalue().decode("utf-8", errors="replace")
         updated, messages = profile.apply_document(
-            st.session_state[f"profile-{nid}"], text, upload.name
+            get_profile(nonprofit, registry), text, upload.name
         )
-        st.session_state[f"profile-{nid}"] = updated
+        store().save_profile(updated)
         log += [("user", f"Dropped {upload.name}"), ("assistant", "\n\n".join(messages))]
 
     typed = st.chat_input("Field: value", key=f"chat-input-{nid}")
     if typed:
-        log += [("user", typed), ("assistant", "\n\n".join(chat_reply(nid, typed)))]
+        updated, replies = chat_reply(get_profile(nonprofit, registry), typed)
+        store().save_profile(updated)
+        log += [("user", typed), ("assistant", "\n\n".join(replies))]
 
     with st.container(height=260):
         if not log:
@@ -203,10 +199,9 @@ def profile_chat(nonprofit: dict) -> None:
 
 def profile_panel(nonprofit: dict, registry: list[dict]) -> None:
     st.header("Receiver profile")
-    get_profile(nonprofit, registry)
     fields_col, chat_col = st.columns([3, 2])
     with chat_col:
-        profile_chat(nonprofit)  # first, so the fields show this run's changes
+        profile_chat(nonprofit, registry)  # first, so the fields show this run's changes
     with fields_col:
         profile_fields(nonprofit, registry)
 
@@ -648,13 +643,11 @@ def giver_tab(donors: list[dict], nonprofits: list[dict], registry: list[dict]) 
 
 
 def ledger_tab() -> None:
-    active = "json"
-    note = (
-        f" ({os.environ['STORE']} is not built yet)"
-        if os.environ.get("STORE", "json") != "json"
-        else ""
-    )
-    st.markdown(f"**Active store:** `{active}` · `out/ledger.jsonl`{note}")
+    active = store()
+    where = f" · `{active.ledger_path.name}`" if hasattr(active, "ledger_path") else ""
+    wanted = os.environ.get("STORE", "json").strip().lower() or "json"
+    note = f" (`STORE={wanted}` unavailable, fell back)" if wanted != active.name else ""
+    st.markdown(f"**Active store:** `{active.name}`{where}{note}")
 
     if st.button("Verify chain", key="verify-chain"):
         if ledger.verify_chain():
@@ -681,10 +674,11 @@ def ledger_tab() -> None:
 def main() -> None:
     st.set_page_config(page_title="Hang", layout="wide")
     sidebar()
-    donors = _load("donors.json")
-    prospects = _load("prospects.json")
-    nonprofits = _load("nonprofits.json")
-    registry = _load("registry.json")
+    active = store()
+    donors = active.load_donors()
+    prospects = active.load_prospects()
+    nonprofits = active.load_nonprofits()
+    registry = active.load_registry()
 
     nonprofit, giver, log = st.tabs(["Nonprofit", "Giver", "Ledger"])
     with nonprofit:

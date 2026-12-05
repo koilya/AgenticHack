@@ -14,14 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import os
-from pathlib import Path
 
 from giving import gate, ledger, pay
+from giving.store import get_store
 from models import BASIS_PHRASES, AnonymousMatch, Ask
-
-DATA = Path(__file__).resolve().parent.parent / "data"
 
 CAUSE_POINTS = 3
 OPEN_TO_POINTS = 1
@@ -30,10 +27,6 @@ PAYMENT_CAP = 4
 HIGH_AT = 5
 MEDIUM_AT = 3
 GIVES, OPEN_TO, HAS_GIVEN = BASIS_PHRASES
-
-
-def _load(name: str) -> list[dict]:
-    return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
 def _secret() -> bytes:
@@ -107,7 +100,7 @@ def route_ask(handle: str, nonprofit: dict, ask: Ask, donors: list[dict] | None 
     if ask.target_kind != "giver" or ask.target_ref != handle:
         raise ValueError("ask is not addressed to this anonymous handle")
     donor = _resolve(
-        handle, nonprofit["id"], donors if donors is not None else _load("donors.json")
+        handle, nonprofit["id"], donors if donors is not None else get_store().load_donors()
     )
 
     ledger.append(
@@ -123,7 +116,7 @@ def route_ask(handle: str, nonprofit: dict, ask: Ask, donors: list[dict] | None 
         ask,
         donor,
         nonprofit,
-        _load("registry.json"),
+        get_store().load_registry(),
         ledger.spent_this_year(donor["id"]),
         ledger.autonomous_spent_this_year(donor["id"]),
     )

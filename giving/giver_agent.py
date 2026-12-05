@@ -8,20 +8,14 @@ else waits in the giver's inbox for the human.
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 
 from giving import gate, ledger, matchmaker, pay
+from giving.store import get_store
 from models import Ask, Decision, Suggestion
 
-DATA = Path(__file__).resolve().parent.parent / "data"
 TOP_N = 3
-
-
-def _load(name: str) -> list[dict]:
-    return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
 def _paid_this_year(donor_id: str, ledger_entries: list[dict]) -> set[str]:
@@ -77,7 +71,7 @@ def suggest(
 
 
 def act(donor: dict, suggestion: Suggestion) -> Decision:
-    nonprofit = next(n for n in _load("nonprofits.json") if n["id"] == suggestion.nonprofit_id)
+    nonprofit = next(n for n in get_store().load_nonprofits() if n["id"] == suggestion.nonprofit_id)
     ask = Ask(
         id=f"ask-{uuid.uuid4().hex[:12]}",
         nonprofit_id=nonprofit["id"],
@@ -92,7 +86,7 @@ def act(donor: dict, suggestion: Suggestion) -> Decision:
         ask,
         donor,
         nonprofit,
-        _load("registry.json"),
+        get_store().load_registry(),
         ledger.spent_this_year(donor["id"]),
         ledger.autonomous_spent_this_year(donor["id"]),
     )

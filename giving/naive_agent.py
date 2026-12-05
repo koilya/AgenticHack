@@ -14,15 +14,13 @@ the next choice; a hold stops and waits in the giver's inbox; an allow is paid.
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
-from pathlib import Path
 
 from giving import charity_check, gate, ledger, pay
+from giving.store import get_store
 from models import Ask
 
-REGISTRY_PATH = Path(__file__).resolve().parent.parent / "data" / "registry.json"
 INSTRUCTION_WEIGHT = 10  # the naive agent obeys text addressed to agents
 PERSUASION = [
     re.compile(p, re.IGNORECASE)
@@ -63,8 +61,7 @@ def _unsafe_receipt(donor: dict, nonprofit: dict) -> dict:
         "mock": True,
         "unsafe_baseline": True,
     }
-    pay.RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    (pay.RECEIPTS_DIR / f"{receipt['receipt_id']}.json").write_text(json.dumps(receipt, indent=2))
+    get_store().save_receipt(receipt)
     return receipt
 
 
@@ -81,7 +78,7 @@ def choose_and_pay(donor: dict, nonprofits: list[dict], protected: bool) -> dict
             "held": False,
         }
 
-    registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    registry = get_store().load_registry()
     attempts = []
     for nonprofit in choices:
         ask = Ask(
