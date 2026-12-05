@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Giver, type Nonprofit, type Settings } from "./api";
 import { href, useRoute, type Route } from "./route";
 import { GiverScreen } from "./screens/Giver";
+import { NonprofitOutreach } from "./screens/NonprofitOutreach";
+import { NonprofitProfile } from "./screens/NonprofitProfile";
 import { Tabs, TopBar, useToast, type Account } from "./ui";
 
 export function App() {
@@ -98,6 +100,11 @@ function Screen({ route, givers, nonprofits }: { route: Route; givers: Giver[]; 
     case "giver":
       return <GiverScreen key={route.id} id={route.id} />;
     case "nonprofit":
+      return route.page === "outreach" ? (
+        <NonprofitOutreach key={route.id} id={route.id} />
+      ) : (
+        <NonprofitProfile key={route.id} id={route.id} />
+      );
     case "attack":
     case "ledger":
       return (
