@@ -106,6 +106,9 @@ class Suggestion:
 @dataclass
 class Decision:
     ask_id: str
+    donor_id: str
+    nonprofit_id: str
+    amount: int  # signed with the rest, so an allow pays only this amount to this charity
     outcome: Outcome
     reasons: list[str]
     tags: list[PolicyTag]
