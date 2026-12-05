@@ -15,7 +15,7 @@ The full design is in [SPEC.md](SPEC.md).
 
 | | |
 |---|---|
-| **Nonprofits** | 11 real regional charities with their IRS EINs (from ProPublica Nonprofit Explorer), plus 2 invented fakes for the attack demo: a look-alike and a pressure scam. |
+| **Nonprofits** | 12 real charities with their IRS EINs (from ProPublica Nonprofit Explorer), plus 2 invented fakes for the attack demo: a look-alike and a pressure scam. |
 | **Givers and prospects** | Invented people. No real person is ever looked up or shown. |
 | **Money** | None moves. Payments are mocks that write a receipt. |
 
@@ -74,7 +74,7 @@ The old Streamlit UI still works as a backup: `uv run --env-file .env streamlit 
 
 This follows the three-minute demo in SPEC.md section 11. For a clean run, start fresh as above.
 
-**0. Choose an account.** The first screen is a role picker (there is no real sign-in). It lists one account per role, Rebuild Paradise Foundation and Marisol Varga-Lind; every other account is in the account menu. Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
+**0. Choose an account.** The first screen is a role picker (there is no real sign-in). It lists Rebuild Paradise Foundation and Catalytic Impact Foundation as nonprofits and Marisol Varga-Lind as the giver; every other account is in the account menu. Under it, *Demo tools* link to the audit ledger and the attack demo. The account menu at the top right switches accounts at any time.
 
 **1. Nonprofit: Rebuild Paradise Foundation**
 - **Profile:** the header shows what giver agents see first: the charity check. Every field has a trust badge (verified, public, document-backed, self-declared, conflict, missing) and its source. **View as agent** shows the JSON that giver agents read.

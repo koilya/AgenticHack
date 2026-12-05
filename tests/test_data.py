@@ -150,14 +150,14 @@ def test_one_prospect_links_to_wildfire_only_indirectly(prospects, by_id):
 
 
 def test_nonprofits_shape(nonprofits, registry):
-    assert len(nonprofits) == 13
-    assert len({n["id"] for n in nonprofits}) == 13
+    assert len(nonprofits) == 14
+    assert len({n["id"] for n in nonprofits}) == 14
     for n in nonprofits:
         assert set(n) == NONPROFIT_KEYS
     for r in registry:
         assert set(r) == {"ein", "legal_name", "status"}
     legit = [n for n in nonprofits if is_registered(n, registry)]
-    assert len(legit) == 11
+    assert len(legit) == 12
 
 
 def test_legitimate_charities_would_pass_the_check(nonprofits, registry):
