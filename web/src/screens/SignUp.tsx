@@ -1,8 +1,21 @@
 // Sign up as a nonprofit or a giver. There is still no authentication: a sign-up creates
 // an account the demo can switch to. A new nonprofit gets no head start: the charity check
 // runs on it like on any other, so it is verified only if its EIN and name match the registry.
-import { useEffect, useState, type ReactNode } from "react";
-import { api, type Check, type GiverSignUp, type Nonprofit, type NonprofitSignUp, type RegistryEntry } from "../api";
+// Stage S5: once the EIN is found in the registry, "Fill from the web" suggests the public
+// details from web pages about the registered name. Suggestions fill only empty fields, each
+// shows its source, and none is ever verified: the person reviews them before submitting.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  api,
+  type Check,
+  type GiverSignUp,
+  type Nonprofit,
+  type NonprofitSignUp,
+  type RegistryEntry,
+  type WebDetailField,
+  type WebDetails,
+  type WebSource,
+} from "../api";
 import { Icon, Logo } from "../icons";
 import { href } from "../route";
 import { Badge, CheckCard, causeLabel, money, useAction, useToast } from "../ui";
@@ -66,6 +79,23 @@ const EMPTY_NONPROFIT: NonprofitSignUp = {
   about: "",
 };
 
+// Web suggestions go only into empty fields; a value already typed is never replaced.
+function mergeWebDetails(form: NonprofitSignUp, found: WebDetails) {
+  const next = { ...form };
+  const filled: Partial<Record<WebDetailField, WebSource>> = {};
+  for (const [key, src] of Object.entries(found.fields) as [WebDetailField, WebSource][]) {
+    if (key === "year_founded") {
+      if (next.year_founded) continue;
+      next.year_founded = Number(src.value);
+    } else {
+      if (next[key].trim()) continue;
+      next[key] = src.value;
+    }
+    filled[key] = src;
+  }
+  return { next, filled };
+}
+
 type Lookup =
   | { state: "idle" }
   | { state: "looking" }
@@ -76,14 +106,44 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
   const toast = useToast();
   const { busy, run } = useAction();
   const [form, setForm] = useState(EMPTY_NONPROFIT);
+  const formRef = useRef(form);
+  formRef.current = form;
   const [causes, setCauses] = useState<string[]>([]);
   const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
   const [created, setCreated] = useState<{ nonprofit: Nonprofit; check: Check } | null>(null);
+  const [liveSearch, setLiveSearch] = useState(false);
+  const [web, setWeb] = useState<{ sources: Partial<Record<WebDetailField, WebSource>>; note: string } | null>(null);
   const set = <K extends keyof NonprofitSignUp>(key: K, value: NonprofitSignUp[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   useEffect(() => {
     api.causes().then(setCauses, () => {});
+    api.settings().then(
+      (s) => setLiveSearch(s.live_search.trim().toLowerCase() === "on"),
+      () => {},
+    );
   }, []);
+
+  // Suggestions belong to one EIN: a new EIN clears their source notes.
+  useEffect(() => setWeb(null), [form.ein]);
+
+  const fillFromWeb = (entry: RegistryEntry) =>
+    run("web", () => api.webDetails(entry.ein), (found: WebDetails) => {
+      // Decided on the form as it is now, so the note and the fields agree.
+      const { next, filled } = mergeWebDetails(formRef.current, found);
+      setForm(next);
+      const count = Object.keys(filled).length;
+      const note =
+        count > 0
+          ? `Filled ${count} empty field${count === 1 ? "" : "s"} from ${found.searched} web page${found.searched === 1 ? "" : "s"}. Check each one before you submit.`
+          : found.searched === 0
+            ? "The web search found no pages about this charity."
+            : !found.llm_live
+              ? "Pages were found, but LLM_MODE=mock reads nothing from them. Set LLM_MODE=live."
+              : Object.keys(found.fields).length > 0
+                ? "Everything found is already filled in. Nothing was changed."
+                : "Nothing usable was found on the web.";
+      setWeb({ sources: filled, note });
+    });
 
   // Look the EIN up as soon as it is complete.
   useEffect(() => {
@@ -143,15 +203,18 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
     );
   }
 
-  const ready =
-    EIN.test(form.ein) &&
-    form.name.trim().length >= 2 &&
-    form.cause &&
-    form.mission.trim().length >= 5 &&
-    form.campaign.trim().length >= 3 &&
-    form.ask_amount > 0 &&
-    form.domain.includes(".") &&
-    form.payment_account_name.trim().length >= 2;
+  // What still blocks the submit button, in form order, so a disabled button says why.
+  const missing = [
+    !EIN.test(form.ein) && "EIN",
+    form.name.trim().length < 2 && "legal name",
+    !form.domain.includes(".") && "website",
+    !form.cause && "cause",
+    form.mission.trim().length < 5 && "mission",
+    form.campaign.trim().length < 3 && "campaign",
+    !(form.ask_amount > 0) && "ask amount",
+    form.payment_account_name.trim().length < 2 && "payment account name",
+  ].filter((m): m is string => Boolean(m));
+  const ready = missing.length === 0;
 
   return (
     <form
@@ -170,6 +233,15 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
       <Section title="Registration" note="Your EIN is how giver agents find you in the charity registry.">
         <TextField label="EIN" value={form.ein} onChange={(v) => set("ein", v.trim())} placeholder="12-3456789" mono narrow />
         <RegistryNote lookup={lookup} name={form.name} onUse={useRegistered} />
+        {lookup.state === "found" && !lookup.entry.on_platform && (
+          <WebFill
+            liveSearch={liveSearch}
+            busy={busy === "web"}
+            disabled={busy !== null}
+            note={web?.note}
+            onFill={() => fillFromWeb(lookup.entry)}
+          />
+        )}
         <TextField
           label="Legal name"
           value={form.name}
@@ -177,6 +249,7 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
           hint="Must match the registry exactly to be verified."
         />
         <TextField label="Website" value={form.domain} onChange={(v) => set("domain", v.trim())} placeholder="example.org" prefix="https://" />
+        <FromWeb src={web?.sources.domain} value={form.domain} />
       </Section>
 
       <Section title="Your ask" note="What givers and their agents read.">
@@ -191,7 +264,9 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
             ))}
           </select>
         </div>
+        <FromWeb src={web?.sources.cause} value={form.cause} />
         <TextField label="Mission" value={form.mission} onChange={(v) => set("mission", v)} />
+        <FromWeb src={web?.sources.mission} value={form.mission} />
         <div className="grid-2">
           <TextField label="Campaign" value={form.campaign} onChange={(v) => set("campaign", v)} />
           <NumberField label="Ask amount" prefix="$" value={form.ask_amount} onChange={(v) => set("ask_amount", v)} step={100} blankZero />
@@ -227,22 +302,93 @@ function NonprofitForm({ onCreated }: { onCreated: () => Promise<void> }) {
           />
           <TextField label="Location" value={form.location} onChange={(v) => set("location", v)} placeholder="City, State" />
         </div>
+        <FromWeb src={web?.sources.year_founded} value={String(form.year_founded ?? "")} />
+        <FromWeb src={web?.sources.location} value={form.location} />
         <TextField label="Programs" value={form.programs} onChange={(v) => set("programs", v)} placeholder="Comma-separated" />
+        <FromWeb src={web?.sources.programs} value={form.programs} />
         <TextField label="Contact" value={form.contact} onChange={(v) => set("contact", v)} placeholder="Website or email" />
+        <FromWeb src={web?.sources.contact} value={form.contact} />
         <div className="field">
           <label htmlFor="su-about">About</label>
           <textarea id="su-about" rows={3} value={form.about} onChange={(e) => set("about", e.target.value)} />
           <span className="hint">Scanned like any page text. Text addressed to AI agents is refused.</span>
         </div>
+        <FromWeb src={web?.sources.about} value={form.about} />
       </Section>
 
       <div className="stack" style={{ gap: 10 }}>
-        <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
-          {busy ? "Running the charity check…" : "Create nonprofit account"}
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={!ready || busy === "signup"}
+          aria-busy={busy === "signup"}
+        >
+          {busy === "signup" ? "Running the charity check…" : "Create nonprofit account"}
         </button>
+        {!ready && <span className="hint">Still needed: {missing.join(", ")}.</span>}
         <span className="hint">The charity check runs as soon as you submit. Your website's age can't be checked yet, so it counts as new.</span>
       </div>
     </form>
+  );
+}
+
+function WebFill({
+  liveSearch,
+  busy,
+  disabled,
+  note,
+  onFill,
+}: {
+  liveSearch: boolean;
+  busy: boolean;
+  disabled: boolean;
+  note?: string;
+  onFill: () => void;
+}) {
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 12 }}>
+        <button
+          type="button"
+          className="btn btn-sm btn-secondary"
+          disabled={!liveSearch || disabled}
+          aria-busy={busy}
+          onClick={onFill}
+        >
+          <Icon name="link" size={16} />
+          {busy ? "Searching the web…" : "Fill from the web"}
+        </button>
+        <span className="hint">
+          {liveSearch
+            ? "Searches public pages about the registered name. Fills only empty fields, never your campaign, ask or payment details."
+            : "Needs LIVE_SEARCH=on."}
+        </span>
+      </div>
+      {note && (
+        <span className="hint" role="status">
+          {note}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Shown under a field while it still holds the value found on the web.
+function FromWeb({ src, value }: { src?: WebSource; value: string }) {
+  if (!src || value.trim() !== src.value) return null;
+  let site = src.url;
+  try {
+    site = new URL(src.url).hostname.replace(/^www\./, "");
+  } catch {
+    // keep the raw url
+  }
+  return (
+    <span className="hint" style={{ color: "#714400", marginTop: -8 }}>
+      From the web, not verified: check this.{" "}
+      <a href={src.url} target="_blank" rel="noreferrer noopener" title={src.title}>
+        {site}
+      </a>
+    </span>
   );
 }
 
@@ -404,7 +550,7 @@ function GiverForm({ onCreated }: { onCreated: () => Promise<void> }) {
         </div>
       </Section>
 
-      <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
+      <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null} aria-busy={busy !== null}>
         Create giver account
       </button>
     </form>

@@ -170,6 +170,57 @@ export interface OutreachView {
   givers: { handle: string; strength: "high" | "medium"; basis: string[]; sent: boolean }[];
 }
 
+export type FunderStepStatus = "waiting" | "running" | "done" | "skipped" | "failed";
+
+/** Stage S4: real organisations found on the web for one nonprofit. Never verified. */
+export interface FundersView {
+  status: "off" | "idle" | "running" | "done" | "failed";
+  live_search: boolean;
+  steps: { key: string; label: string; status: FunderStepStatus; detail: string }[];
+  engine: "graph" | "rules" | "none" | null;
+  funders: {
+    rank: number;
+    prospect_id: string;
+    name: string;
+    kind: "foundation" | "corporate" | "government" | "other_org";
+    url: string;
+    score: number;
+    reasons: { text: string; source_id: string; source: string; url: string }[];
+  }[];
+  error: string | null;
+}
+
+export type EventScope = "city" | "country" | "worldwide";
+
+/** Stage S6: events a person from the nonprofit could attend. Speakers are named only as the
+ * event's own page lists them; attendees are never listed. */
+export interface EventsView {
+  status: "off" | "idle" | "running" | "done" | "failed";
+  live_search: boolean;
+  defaults: { city: string | null; country: string | null };
+  scope: EventScope | null;
+  place: string | null;
+  steps: FundersView["steps"];
+  events: {
+    rank: number;
+    name: string;
+    url: string;
+    start_date: string | null;
+    end_date: string | null;
+    place: string | null;
+    format: "in_person" | "online" | "hybrid" | null;
+    score: number;
+    reasons: string[];
+    why_attend: string;
+    organisations: { name: string; role: "host" | "sponsor" | "speaker_org" | "partner" }[];
+    speakers: { name: string; role: string; organisation: string }[];
+    audience: string[];
+    topics: string[];
+    funders_present: string[];
+  }[];
+  error: string | null;
+}
+
 export interface NaiveResult {
   protected: boolean;
   attempts: {
@@ -241,6 +292,21 @@ export interface NonprofitSignUp {
 
 export type GiverSignUp = Mandate & { name: string };
 
+// Stage S5: sign-up suggestions from public web pages. Never verified.
+export type WebDetailField = "cause" | "domain" | "mission" | "programs" | "location" | "year_founded" | "contact" | "about";
+export interface WebSource {
+  value: string;
+  url: string;
+  title: string;
+}
+export interface WebDetails {
+  legal_name: string;
+  searched: number;
+  fields: Partial<Record<WebDetailField, WebSource>>;
+  dropped: number;
+  llm_live: boolean;
+}
+
 export interface VerifyResult {
   ok: boolean;
   count: number;
@@ -294,6 +360,7 @@ export const api = {
 
   causes: () => get<string[]>("/causes"),
   registry: (ein: string) => get<RegistryEntry>(`/registry/${encodeURIComponent(ein)}`),
+  webDetails: (ein: string) => post<WebDetails>(`/registry/${encodeURIComponent(ein)}/web-details`),
   signUpNonprofit: (body: NonprofitSignUp) =>
     post<{ nonprofit: Nonprofit; check: Check }>("/nonprofits", body),
   signUpGiver: (body: GiverSignUp) => post<Giver>("/givers", body),
@@ -321,6 +388,11 @@ export const api = {
       content_b64: contentB64,
     }),
   outreach: (id: string) => get<OutreachView>(`/nonprofit/${id}/outreach`),
+  funders: (id: string) => get<FundersView>(`/nonprofit/${id}/funders`),
+  findFunders: (id: string) => post<FundersView>(`/nonprofit/${id}/funders`),
+  events: (id: string) => get<EventsView>(`/nonprofit/${id}/events`),
+  findEvents: (id: string, scope: EventScope, place: string | null) =>
+    post<EventsView>(`/nonprofit/${id}/events`, { scope, place }),
   draft: (id: string, prospectId: string) =>
     post<{ text: string }>(`/nonprofit/${id}/prospects/${prospectId}/draft`),
   sendToGiver: (id: string, handle: string) =>

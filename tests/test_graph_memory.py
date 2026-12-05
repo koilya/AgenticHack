@@ -137,7 +137,7 @@ def test_similarity_search_when_the_graph_names_no_ids(cognee):
 
 
 def test_similarity_search_when_the_graph_fails(cognee, monkeypatch):
-    def graph_down(cognee, query):
+    def graph_down(cognee, query, dataset):
         raise RuntimeError("LLM unavailable")
 
     monkeypatch.setattr(graph_memory, "_graph_search", graph_down)

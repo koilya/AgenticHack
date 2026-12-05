@@ -160,6 +160,8 @@ uv sync --extra llm --extra search --extra mongo --extra graph
 | `LIVE_SEARCH=on` | Web scam warnings via You.com (stage S1) | `--extra search` |
 | `STORE=mongo` | MongoDB instead of JSON files (stage S2) | `--extra mongo` |
 | `PROSPECT_ENGINE=cognee` | Graph-based prospect matching (stage S3) | `--extra graph` |
+| `LIVE_SEARCH=on` + `LLM_MODE=live` | *Find funders* on Outreach: real funding organisations from the web (stage S4) | all of the above |
+| `LIVE_SEARCH=on` + `LLM_MODE=live` | *Find events* on the Events tab: events to attend, with their speakers (stage S6) | `--extra llm --extra search` |
 
 ### Claude (`LLM_MODE=live`)
 
@@ -209,6 +211,40 @@ Record ids from cognee are only pointers. Every reason a nonprofit sees is rebui
 - For St Bernard Project, whose mission says nothing about fires, the graph and the rules agree.
 
 **Before the demo, open the Outreach screen once.** Each nonprofit's search runs once per server run and is then cached. The first search takes several seconds while cognee loads. If it runs past the 10-second limit, the ranker quietly falls back to the rules, and Rafferty does not appear.
+
+### Funders found on the web (stage S4)
+
+```sh
+uv sync --extra llm --extra search --extra mongo --extra graph   # one sync with every extra you use
+# .env: LIVE_SEARCH=on, YDC_API_KEY, LLM_MODE=live, ANTHROPIC_API_KEY, PROSPECT_ENGINE=cognee
+```
+
+`uv sync --extra X` removes extras you leave out, so list them all in one command.
+
+On a nonprofit's Outreach screen, *Find funders* runs four steps and shows each as it goes:
+
+1. **Search:** three You.com searches built only from the nonprofit's own name, cause and location (from its profile).
+2. **Extract:** Claude reads the results as untrusted data and lists organisations that fund the cause. An entry is dropped unless its link is one of the results and its name reads as an organisation. People are never listed.
+3. **Graph:** with `PROSPECT_ENGINE=cognee`, the organisations go into their own cognee dataset, `funders_<id>`, replacing the last run's.
+4. **Rank:** graph first, then the rules, with the same weights and source checks as the invented prospects. The top 5 are shown, each reason linked to its page and marked "not verified".
+
+Results stay in memory per nonprofit until *Search again* or a server restart. Turning `LIVE_SEARCH=on` also turns on the S1 scam check.
+
+### Events to attend (stage S6)
+
+Needs `LIVE_SEARCH=on` and `LLM_MODE=live`, the same keys as above. No cognee.
+
+On a nonprofit's **Events** tab, pick **City**, **Country** or **Worldwide**. The place is filled in from the profile's location and can be edited. Then click *Find events*. Five steps show as they go:
+
+1. **Search:** three You.com searches for that scope, built only from the cause, the place and this year and next (from September also the year after). They return pages updated in the last year, narrowed to the country when it is known.
+2. **Pick:** Claude reads the results as untrusted data and lists upcoming events that fit the cause. Each must come from one of the results and must not have ended.
+3. **Read:** You.com fetches each picked event's own page (up to 6).
+4. **Details:** Claude reads each page for its organisations, named speakers, audience and why to attend. A speaker or organisation is kept only if its name is written on that page. Attendees are never listed.
+5. **Rank:** 2 points for fitting the cause, 3 for each of your funders there (from *Find funders*, so run that first), 1 for each other funding organisation, 1 if it starts within six months. The top 5 are shown.
+
+Claude spots your funders on each page under any name, so "CDP" counts as Center for Disaster Philanthropy. A match counts only if it is one of your funders and the name Claude saw is on the page.
+
+Speakers' names are never searched for and never go into cognee or any index; they stay in server memory. One run costs 3 searches, up to 6 page reads and up to 7 Claude calls.
 
 ## Tests and checks
 

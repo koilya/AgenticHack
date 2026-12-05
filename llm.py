@@ -38,6 +38,15 @@ MOCK_RESPONSES = {
     ),
     # giving/profile.py: empty, so profile.apply_document parses `Key: value` lines itself.
     "extract_fields": "",
+    # giving/funders.py (stage S4): offline, no organisations are extracted.
+    "extract_funders": "[]",
+    # giving/events.py (stage S6): offline, no events are picked and no page is read.
+    "pick_events": "[]",
+    "event_details": "{}",
+    # giving/profile.py (stage S5): offline, nothing is found for the sign-up form.
+    "extract_profile": "{}",
+    # giving/web_signals.py (stage S7): no usable verdict, so every warning still counts.
+    "judge_web_warnings": "",
 }
 
 

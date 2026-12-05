@@ -19,6 +19,12 @@ answers are cached per query for the life of the process.
 cognee's session memory is switched off (CACHING=false): otherwise earlier questions and
 answers are fed into later searches, so one nonprofit's results would colour another's.
 
+Stage S4: the funder pipeline (giving/funders.py) builds one dataset per nonprofit,
+`funders_<nid>`, from organisations found on the web, with record ids like `[f1-r1]`.
+build_graph(..., dataset=..., reset=True) forgets that dataset first, so a rerun replaces
+it; find_related(..., dataset=...) searches it the same way. The defaults are the S3
+dataset and behaviour.
+
 cognee is async only and reads its own settings (LLM_PROVIDER, LLM_API_KEY,
 EMBEDDING_PROVIDER, ...) from the environment; see README.md. It is imported lazily so
 the offline demo never needs it.
@@ -42,16 +48,17 @@ TOP_K = 15
 # Cosine distance (lower is closer). With all-MiniLM-L6-v2 over these records, real
 # matches sit under ~0.70 and unrelated ones at 0.75 or more.
 MAX_DISTANCE = 0.72
-RECORD_ID = re.compile(r"\[(p\d+)-(r\d+)\]")
+RECORD_ID = re.compile(r"\[([pf]\d+)-(r\d+)\]")  # p: invented prospects, f: S4 funders
 GRAPH_PROMPT = (
     "You match a nonprofit to potential donors using a knowledge graph built from public "
     "records. Each record's text starts with its id in square brackets, like [p5-r1]. "
-    "Return only the ids of records that connect a person to the nonprofit's cause or "
+    "Return only the ids of records that connect a person or organisation to the "
+    "nonprofit's cause or "
     "mission, directly or through a shared organisation or related cause, one per line, "
     "most relevant first. Output only ids in square brackets. Never invent an id."
 )
 
-_CACHE: dict[str, list[GraphHit]] = {}
+_CACHE: dict[tuple[str, str], list[GraphHit]] = {}
 
 
 @dataclass
@@ -91,18 +98,28 @@ def _run(coro, timeout: float | None):
     return asyncio.run(asyncio.wait_for(coro, timeout))
 
 
-def build_graph(prospects: list[dict]) -> int:
-    """Ingest every public record, once. Returns how many records were ingested."""
+def build_graph(prospects: list[dict], dataset: str = DATASET, reset: bool = False) -> int:
+    """Ingest every public record. Returns how many records were ingested. With `reset`,
+    the dataset is forgotten first (a missing dataset is fine) and its cached answers
+    dropped, so the graph holds only these records."""
     texts = [record_text(p, r) for p in prospects for r in public_records(p)]
     if not texts:
         return 0
     cognee = _cognee()
 
     async def build():
-        await cognee.add(texts, dataset_name=DATASET)
-        await cognee.cognify(datasets=[DATASET])
+        if reset:
+            try:
+                await cognee.forget(dataset=dataset)
+            except Exception as exc:  # noqa: BLE001 - nothing to forget on a first run
+                log.info("cognee forget %r skipped: %s", dataset, type(exc).__name__)
+        await cognee.add(texts, dataset_name=dataset)
+        await cognee.cognify(datasets=[dataset])
 
     _run(build(), timeout=None)
+    if reset:
+        for key in [k for k in _CACHE if k[0] == dataset]:
+            del _CACHE[key]
     return len(texts)
 
 
@@ -141,12 +158,12 @@ def _hits(texts: list[str]) -> list[GraphHit]:
     return hits
 
 
-def _graph_search(cognee, query: str) -> list[GraphHit]:
+def _graph_search(cognee, query: str, dataset: str) -> list[GraphHit]:
     results = _run(
         cognee.search(
             query_text=query,
             query_type=_search_type(cognee, "GRAPH_COMPLETION"),
-            datasets=[DATASET],
+            datasets=[dataset],
             system_prompt=GRAPH_PROMPT,
         ),
         timeout=TIMEOUT_SECONDS,
@@ -154,12 +171,12 @@ def _graph_search(cognee, query: str) -> list[GraphHit]:
     return _hits([text for text, _ in _chunks(results)])  # answer order is relevance order
 
 
-def _similarity_search(cognee, query: str) -> list[GraphHit]:
+def _similarity_search(cognee, query: str, dataset: str) -> list[GraphHit]:
     results = _run(
         cognee.search(
             query_text=query,
             query_type=_search_type(cognee, "CHUNKS"),
-            datasets=[DATASET],
+            datasets=[dataset],
             top_k=TOP_K,
         ),
         timeout=TIMEOUT_SECONDS,
@@ -167,10 +184,10 @@ def _similarity_search(cognee, query: str) -> list[GraphHit]:
     return _hits(_texts(results))
 
 
-def find_related(nonprofit: dict) -> list[GraphHit]:
+def find_related(nonprofit: dict, dataset: str = DATASET) -> list[GraphHit]:
     query = f"{nonprofit['cause'].replace('_', ' ')}: {nonprofit['mission']}"
-    if query in _CACHE:
-        return list(_CACHE[query])
+    if (dataset, query) in _CACHE:
+        return list(_CACHE[(dataset, query)])
     try:
         cognee = _cognee()
     except Exception as exc:  # noqa: BLE001 - not installed or misconfigured: use the rules
@@ -179,11 +196,11 @@ def find_related(nonprofit: dict) -> list[GraphHit]:
 
     for step in (_graph_search, _similarity_search):
         try:
-            hits = step(cognee, query)
+            hits = step(cognee, query, dataset)
         except Exception as exc:  # noqa: BLE001 - try the next step
             log.warning("cognee %s failed: %s", step.__name__.strip("_"), type(exc).__name__)
             continue
         if hits:
-            _CACHE[query] = hits
+            _CACHE[(dataset, query)] = hits
             return list(hits)
     return []

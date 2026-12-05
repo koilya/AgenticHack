@@ -1,11 +1,14 @@
 // Hash routes, so the API can serve index.html for every path and reloads keep the screen.
 import { useEffect, useState } from "react";
 
+export type NonprofitPage = "profile" | "outreach" | "events";
+const NONPROFIT_PAGES: NonprofitPage[] = ["profile", "outreach", "events"];
+
 export type Route =
   | { area: "home" }
   | { area: "signup"; role: "nonprofit" | "giver" }
   | { area: "giver"; id: string }
-  | { area: "nonprofit"; id: string; page: "profile" | "outreach" }
+  | { area: "nonprofit"; id: string; page: NonprofitPage }
   | { area: "attack" }
   | { area: "ledger" };
 
@@ -16,7 +19,11 @@ export function parse(hash: string): Route {
       return parts[1] ? { area: "giver", id: parts[1] } : { area: "home" };
     case "nonprofit":
       return parts[1]
-        ? { area: "nonprofit", id: parts[1], page: parts[2] === "outreach" ? "outreach" : "profile" }
+        ? {
+            area: "nonprofit",
+            id: parts[1],
+            page: NONPROFIT_PAGES.find((p) => p === parts[2]) ?? "profile",
+          }
         : { area: "home" };
     case "attack":
       return { area: "attack" };

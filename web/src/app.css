@@ -11,6 +11,10 @@ button {
 }
 button:disabled {
   opacity: 0.55;
+  cursor: not-allowed;
+}
+/* Only a button whose action is running shows the progress cursor. */
+button[aria-busy="true"] {
   cursor: progress;
 }
 
@@ -1175,4 +1179,22 @@ button:disabled {
   background: #17191e;
   color: #ffffff;
   font-size: 13px;
+}
+
+/* Three-way segmented control (Events scope, stage S6). */
+.seg.seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 380px;
+}
+.seg-3 .seg-thumb {
+  width: calc((100% - 8px) / 3);
+}
+.seg-3 .thumb-1 {
+  transform: translateX(0);
+}
+.seg-3 .thumb-2 {
+  transform: translateX(100%);
+}
+.seg-3 .thumb-3 {
+  transform: translateX(200%);
 }
