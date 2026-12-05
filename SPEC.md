@@ -1,4 +1,6 @@
-# Hang: tech spec (v2)
+# HAND (Human Autonomous Nonprofit Donation): tech spec (v2)
+
+Team and project name: **HAND**, for AI agents lending nonprofits a hand. (Formerly "Hang".)
 
 Hackathon build for the Agentic Finance Hack (tracks: Agentic Payments, Compliance & Financial Crime).
 
